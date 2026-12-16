@@ -4146,26 +4146,22 @@ window.renderMVPTab = function(){
   renderMVPIndexTable(scoped, includeInactive);
   renderFielderRankTable(table);
 
-  const bestBatsman = table.filter(r=>r.inningsBat>0).sort((a,b)=>b.battingScore-a.battingScore)[0];
-  const bestBowler = table.filter(r=>r.inningsBowl>0).sort((a,b)=>b.bowlingScore-a.bowlingScore)[0];
-  const bestAllRounder = table.filter(r=>r.allRounderScore>0).sort((a,b)=>b.allRounderScore-a.allRounderScore)[0];
   const bestFielder = table.filter(r=>r.fieldingRatingRaw!==null && !r.isKeeper).sort((a,b)=>b.fieldingScore100-a.fieldingScore100)[0];
   const bestKeeper = table.filter(r=>r.keeperRatingRaw!==null).sort((a,b)=>b.keeperRatingRaw-a.keeperRatingRaw)[0];
-  const biggestMatchWinner = table.filter(r=>r.winsPlayed>0).sort((a,b)=>b.teamImpactScore-a.teamImpactScore)[0];
-  const mostImproved = computeMostImproved(scoped);
 
+  const hi = mvpHighlights(scoped, includeInactive);
   function highlightCard(label, r, detail){
     if(!r) return `<div class="stat-card"><div class="num" style="font-size:15px">—</div><div class="lbl">${label}</div></div>`;
     return `<div class="stat-card"><div class="num" style="font-size:17px;cursor:pointer" onclick="jumpToProfile('${r.p.id}')">${r.p.name}</div><div class="lbl">${label}</div><div class="sub" style="margin:6px 0 0 0">${detail}</div></div>`;
   }
   highlightEl.innerHTML = `<div class="grid-cards" style="margin-bottom:0">
-    ${highlightCard('Best Batsman', bestBatsman, bestBatsman?`Avg ${bestBatsman.avg.toFixed(1)}, SR ${bestBatsman.sr.toFixed(1)} (pitch-adjusted)`:'')}
-    ${highlightCard('Best Bowler', bestBowler, bestBowler?`${bestBowler.wkts} wkts, econ ${bestBowler.econ.toFixed(2)} (pitch-adjusted for ranking)`:'')}
-    ${highlightCard('Best All-Rounder', bestAllRounder, bestAllRounder?'Strong on both bat and ball relative to squad':'')}
+    ${highlightCard('Best Batter', hi.bat, hi.bat?hi.bat.detail:'')}
+    ${highlightCard('Best Bowler', hi.bowl, hi.bowl?hi.bowl.detail:'')}
+    ${highlightCard('Best All-Rounder', hi.allr, hi.allr?hi.allr.detail:'Needs 1+ batting and 1+ bowling point per match')}
     ${highlightCard('Best Fielder (non-keeper)', bestFielder, bestFielder?`Fielding score ${bestFielder.fieldingScore100.toFixed(1)}/100`:'')}
     ${highlightCard('Best Wicketkeeper', bestKeeper, bestKeeper?'Ranked by stumpings, then keeper catches':'')}
-    ${highlightCard('Most Improved', mostImproved, mostImproved?`Rating rose from ${mostImproved.r1.toFixed(1)} to ${mostImproved.r2.toFixed(1)} (1st half of season vs 2nd)`:'Not enough matches yet to split into two halves')}
-    ${highlightCard('Biggest Match Winner', biggestMatchWinner, biggestMatchWinner?`Big contribution in ${biggestMatchWinner.bigContribWins} of ${biggestMatchWinner.winsPlayed} wins played`:'')}
+    ${highlightCard('Most Improved', hi.imp, hi.imp?hi.imp.detail:'Not enough matches yet to split into two halves')}
+    ${highlightCard('Biggest Match Winner', hi.win, hi.win?hi.win.detail:'')}
   </div>`;
 
   renderMVPWinner(scoped, includeInactive, winnerEl);
@@ -4416,6 +4412,39 @@ function computeMVPIndex(matchList, includeInactive){
   return arr;
 }
 function mvpVisible(matchList, includeInactive){ return computeMVPIndex(matchList, !!includeInactive); }
+function mvpHighlights(matchList, includeInactive){
+  const list = mvpVisible(matchList, includeInactive).filter(a=>a.n >= 10);   // highlights need 10+ matches (non-provisional)
+  const card = (a, detail) => a ? { p:{ id:a.pid, name:playerName(a.pid) }, detail } : null;
+  const top = (arr, f) => arr.slice().sort((x,y)=>f(y)-f(x))[0];
+  const bat = top(list, a=>a.batPM), bowl = top(list, a=>a.bowlPM);
+  const both = list.filter(a=>a.batPM >= 1 && a.bowlPM >= 1);
+  const allr = both.length ? top(both, a=>a.batPM + a.bowlPM) : null;
+  const winners = list.filter(a=>a.wins >= 5);
+  const bw = winners.length ? top(winners, a=>a.win/a.wins) : null;
+  // Most improved: MVP index in the first half of the scoped matches vs the second half
+  let imp = null, impDetail = '';
+  const { rows } = computeMatchImpactRows();
+  const byKey = {}; rows.forEach(r=>{ (byKey[r.key] = byKey[r.key] || []).push(r); });
+  const ms = (matchList||[]).slice().sort((a,b)=>a.date.localeCompare(b.date)).filter(m=>byKey[miMatchKey(m)]);
+  if(ms.length >= 12){
+    const mid = Math.floor(ms.length/2);
+    const h1 = mvpIndexFromKeys(ms.slice(0,mid).map(miMatchKey), byKey), h2 = mvpIndexFromKeys(ms.slice(mid).map(miMatchKey), byKey);
+    let best = null;
+    list.forEach(a=>{
+      const x = h1.find(r=>r.pid === a.pid), y = h2.find(r=>r.pid === a.pid);
+      if(x && y && x.n >= 4 && y.n >= 4){ const d = y.idx - x.idx; if(!best || d > best.d) best = { a, d, x, y }; }
+    });
+    if(best && best.d > 0){ imp = best.a; impDetail = `MVP index rose from ${best.x.idx.toFixed(2)} to ${best.y.idx.toFixed(2)} (1st half of this scope vs 2nd)`; }
+  }
+  return {
+    bat: card(bat, bat && `${bat.batPM.toFixed(1)} batting points per match`),
+    bowl: card(bowl, bowl && `${bowl.bowlPM.toFixed(1)} bowling points per match`),
+    allr: card(allr, allr && `${allr.batPM.toFixed(1)} batting + ${allr.bowlPM.toFixed(1)} bowling points per match`),
+    imp: card(imp, impDetail),
+    win: card(bw, bw && `${(bw.win/bw.wins).toFixed(1)} points per win played (${bw.wins} wins)`)
+  };
+}
+
 function renderMVPIndexTable(matchList, includeInactive){
   const el = document.getElementById('mvpTopTable'); if(!el) return;
   const all = mvpVisible(matchList, includeInactive);
