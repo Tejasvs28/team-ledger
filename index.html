@@ -590,7 +590,7 @@
         <div class="card">
           <h3>How This Is Calculated</h3>
           <div class="sub" style="margin-bottom:0">
-            <strong>The MVP index is Match Impact per match, plus half credit for matches we lost.</strong> Each match's 100 points are shared between the players who produced the result (half batting, half bowling; see the Match Impact tab). Points earned in wins count in full and points earned in losses count at half, then are averaged over every match the player played. That is an even blend of winning impact and overall contribution, so a standout game in a defeat counts and winning still matters more. The "Winning-only index" column is the Match Impact version, for comparison.<br><br>
+            <strong>The MVP index is Match Impact per match, plus half credit for matches we lost.</strong> Each match's 100 points are shared between the players who produced the result (half batting, half bowling; see the Match Impact tab). Points earned in wins count in full and points earned in losses count at half, then are averaged over every match the player played. Batting and bowling are each measured against the average regular batter or bowler (more players share the batting half of a win than the bowling half), so someone who only bats is not behind for not bowling, and an all-rounder earns credit for both jobs. That is an even blend of winning impact and overall contribution, so a standout game in a defeat counts and winning still matters more. The "Winning-only index" column is the Match Impact version, for comparison.<br><br>
             <strong>Points per match, with the squad average shown above the table.</strong> The average is taken over everyone with at least 6 matches. A player with few matches is pulled toward that average with the weight of 3 matches, so 6 great games can't beat 30 consistent ones. Nothing is rescaled to the best player, so adding or removing a player doesn't change anyone else's score.<br><br>
             <strong>Tier, Rank certainty and Trend</strong> show how much to trust the order and which way it is moving. Rank certainty comes from re-running the season on a random mix of the same matches: Firm means the rank barely moves, Uncertain means it could be several places either way. Trend compares the last 8 matches with everything before them, relative to teammates. The Progression table below shows each season.<br><br>
             <strong>Fielding is not part of this score</strong> — catches depend on where the ball goes, so keepers and fielders are ranked separately below.<br><br>
@@ -4373,8 +4373,9 @@ const MVP_K = 3, MVP_MIN = 6;
 function mvpIndexFromKeys(keys, byKey){
   const P = {};
   keys.forEach(k=>(byKey[k]||[]).forEach(r=>{
-    const a = P[r.pid] = P[r.pid] || { pid:r.pid, n:0, wins:0, win:0, loss:0, bat:0, bowl:0 };
+    const a = P[r.pid] = P[r.pid] || { pid:r.pid, n:0, wins:0, win:0, loss:0, bat:0, bowl:0, batL:0, bowlL:0, nb:0, nw:0 };
     a.n++;
+    { const f = r.isWin ? 1 : 0.5; a.batL += f*r.batPart; a.bowlL += f*r.bowlPart; if(r.bats) a.nb++; if(r.bowls) a.nw++; }
     if(r.isWin){ a.wins++; a.win += r.credit; a.bat += r.batPart; a.bowl += r.bowlPart; } else a.loss += r.credit;
   }));
   const arr = Object.values(P);
@@ -4382,10 +4383,17 @@ function mvpIndexFromKeys(keys, byKey){
   const base = q.length >= 3 ? q : arr;
   const mean = f => base.reduce((s,a)=>s + f(a)/a.n, 0)/(base.length || 1);
   const mW = mean(a=>a.win) || 1, mL = mean(a=>a.win + 0.5*a.loss) || 1;
+  // Role adjustment: batting and bowling each count against the average REGULAR batter / bowler, because far more
+  // players share the batting half of a win than the bowling half. A pure batter is then not behind just for not bowling.
+  const regB = base.filter(a=>a.nb/a.n >= 0.6), regW = base.filter(a=>a.nw/a.n >= 0.5);
+  const avgOf = (set, f) => set.length ? set.reduce((s,a)=>s + f(a)/a.n, 0)/set.length : 0;
+  const mB = avgOf(regB.length ? regB : base, a=>a.batL) || 1, mWb = avgOf(regW.length ? regW : base, a=>a.bowlL) || 1;
+  arr.forEach(a=>{ a.roleRaw = a.batL/a.n/mB + a.bowlL/a.n/mWb; });
+  const mR = base.reduce((s,a)=>s + a.roleRaw, 0)/(base.length || 1) || 1;
   arr.forEach(a=>{
-    const raw = a.win/a.n/mW, rawL = (a.win + 0.5*a.loss)/a.n/mL;
-    a.idx = (a.n*raw + MVP_K)/(a.n + MVP_K);       // 1.00 = squad average
-    a.idxL = (a.n*rawL + MVP_K)/(a.n + MVP_K);     // same, with losses counted at half
+    const raw = a.win/a.n/mW;
+    a.idx = (a.n*raw + MVP_K)/(a.n + MVP_K);       // winning-only, 1.00 = squad average
+    a.idxL = (a.n*(a.roleRaw/mR) + MVP_K)/(a.n + MVP_K);   // MVP: losses at half, each role against its own average
     a.batPM = a.bat/a.n; a.bowlPM = a.bowl/a.n;
     a.base = mL; a.pts = a.idxL*mL;                 // points per match (wins full, losses half), shrunk
   });
@@ -4474,7 +4482,7 @@ function renderMVPIndexTable(matchList, includeInactive){
       : t.label === 'lean-down' ? `<span style="color:var(--loss)" title="${tip}">↘ Leaning down</span>`
       : `<span style="color:var(--muted)" title="${tip}">● Steady</span>`; };
   const certTxt = a => { if(!a.lo) return '<span style="color:var(--muted)">—</span>'; const w = a.hi - a.lo; const t = w <= 2 ? 'Firm' : w <= 5 ? 'Likely' : 'Uncertain'; return `<span title="Lands between #${a.lo} and #${a.hi} in 80% of re-runs">${t}</span>`; };
-  let h = `<div class="sub" style="margin-bottom:10px">Squad average: <strong>${base.toFixed(1)} points per match</strong>. Each match is worth 100 points shared between the players who produced the result; wins count in full and losses at half.</div>`;
+  let h = `<div class="sub" style="margin-bottom:10px">Squad average: <strong>${base.toFixed(1)} points per match</strong>. Each match is worth 100 points shared between the players who produced the result; wins count in full and losses at half. Batting and bowling are each compared with the average regular player in that role.</div>`;
   h += '<table><tr><th>#</th><th>Player</th><th>Matches (wins)</th><th>MVP points / match</th><th>Tier</th><th>Rank certainty</th><th>Trend</th><th>Batting</th><th>Bowling</th></tr>';
   shown.forEach(a=>{
     const prov = a.n < 10;
