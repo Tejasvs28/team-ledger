@@ -2658,17 +2658,20 @@ function battingStatsFor(playerId, matchList){
 }
 function bowlingStatsFor(playerId, matchList){
   matchList = matchList || matches;
-  let overs=0, runsCon=0, wkts=0, maidens=0, innings=0;
+  let overs=0, runsCon=0, wkts=0, maidens=0, innings=0, ballsTotal=0;
   matchList.forEach(m=>{
     const perf = m.performances.find(p=>p.playerId===playerId);
     if(!perf || !perf.bowling || perf.bowling.overs<=0) return;
-    innings++; overs += perf.bowling.overs; runsCon += perf.bowling.runsConceded;
+    // Overs are logged in cricket notation (3.4 = 3 overs and 4 balls), so add up BALLS, not the decimals.
+    const bl = miOversToBalls(perf.bowling.overs);
+    innings++; ballsTotal += bl; overs += bl/6; runsCon += perf.bowling.runsConceded;
     wkts += perf.bowling.wickets; maidens += perf.bowling.maidens;
   });
   const econ = overs>0 ? (runsCon/overs) : 0;
   const avg = wkts>0 ? (runsCon/wkts) : 0;
   const sr = wkts>0 ? (overs*6/wkts) : 0;
-  return {innings, overs, runsCon, wkts, maidens, econ, avg, sr};
+  const oversText = Math.floor(ballsTotal/6) + '.' + (ballsTotal % 6);
+  return {innings, overs, oversText, runsCon, wkts, maidens, econ, avg, sr};
 }
 function fieldingStatsFor(playerId, matchList){
   matchList = matchList || matches;
@@ -2682,40 +2685,83 @@ function fieldingStatsFor(playerId, matchList){
   const impact = catches*10 + runouts*10 + stumpings*10 - drops*5;
   return {catches, runouts, drops, stumpings, impact};
 }
+/* ---------------- BATTING POSITION FIT ---------------- */
+// Positions are grouped into four bands because most players have only a handful of innings at any single number.
+// Each band has its own squad "par", since an opener faces far more balls than a No. 9.
+const BP_BANDS = [
+  { key:'open', label:'Openers (1–2)', short:'1–2', lo:1, hi:2, mid:1.5 },
+  { key:'top',  label:'Top order (3–4)', short:'3–4', lo:3, hi:4, mid:3.5 },
+  { key:'mid',  label:'Middle (5–7)', short:'5–7', lo:5, hi:7, mid:6 },
+  { key:'low',  label:'Lower order (8+)', short:'8+', lo:8, hi:99, mid:9 }
+];
+function bpBandOf(pos){ return BP_BANDS.find(b=>pos >= b.lo && pos <= b.hi) || BP_BANDS[3]; }
+function bpMedian(a){ const s = a.slice().sort((x,y)=>x-y), n = s.length; return n ? (n % 2 ? s[(n-1)/2] : (s[n/2-1] + s[n/2])/2) : null; }
+function bpInnings(matchList){
+  const out = [];
+  (matchList||[]).forEach(m=>{
+    let tr = 0, tb = 0;
+    (m.performances||[]).forEach(p=>{ const b = p.batting; if(b && b.status && b.status !== 'dnb'){ tr += b.runs||0; tb += b.balls||0; } });
+    (m.performances||[]).forEach(p=>{
+      const b = p.batting; if(!b || !b.status || b.status === 'dnb' || !b.position) return;
+      out.push({ pid:p.playerId, band:bpBandOf(b.position).key, pos:b.position, runs:b.runs||0, balls:b.balls||0, out:b.status === 'out', exp: tb > 0 ? (b.balls||0)*tr/tb : 0 });
+    });
+  });
+  return out;
+}
+// Fit index per band: 1.00 = the squad's par for that band. 60% runs per innings against the band's par + 40% pace against the team's strike rate in the same matches.
 function bestPositionFor(playerId, matchList, k){
   matchList = matchList || matches;
-  k = k || 3; // shrinkage constant: innings needed before position data outweighs career data
-
-  const career = battingStatsFor(playerId, matchList);
-  if(career.innings===0) return null;
-  const careerRating = career.avg + career.sr/2;
-
-  const posMap = {};
-  matchList.forEach(m=>{
-    const perf = m.performances.find(p=>p.playerId===playerId);
-    if(!perf || !perf.batting || perf.batting.status==='dnb' || !perf.batting.position) return;
-    const key = perf.batting.position;
-    if(!posMap[key]) posMap[key] = {innings:0, runs:0, balls:0, dismissals:0};
-    const pm = posMap[key];
-    pm.innings++; pm.runs += perf.batting.runs; pm.balls += perf.batting.balls;
-    if(perf.batting.status==='out') pm.dismissals++;
+  const K = k || 4;   // innings of weight given to the player's own overall level
+  const all = bpInnings(matchList);
+  const mine = all.filter(i=>i.pid === playerId);
+  if(!mine.length) return null;
+  const overallMean = all.reduce((s,i)=>s + i.runs, 0)/all.length || 1;
+  const par = {}, parPace = {}; BP_BANDS.forEach(b=>{ const v = all.filter(i=>i.band === b.key); par[b.key] = v.length >= 8 ? (v.reduce((s,i)=>s + i.runs, 0)/v.length || overallMean) : overallMean;
+    const ex = v.reduce((s,i)=>s + i.exp, 0); parPace[b.key] = v.length >= 8 && ex > 0 ? v.reduce((s,i)=>s + i.runs, 0)/ex : 1; });
+  const fitOf = arr => {
+    const n = arr.length, runs = arr.reduce((s,i)=>s + i.runs, 0), balls = arr.reduce((s,i)=>s + i.balls, 0), exp = arr.reduce((s,i)=>s + i.exp, 0);
+    const relRuns = arr.reduce((s,i)=>s + i.runs/par[i.band], 0)/n;
+    const pace = exp > 0 ? arr.reduce((s,i)=>s + i.runs, 0)/arr.reduce((s,i)=>s + i.exp*parPace[i.band], 0) : 1;   // pace against the team, relative to what that group normally scores at
+    const dis = arr.filter(i=>i.out).length;
+    return { n, runs, balls, relRuns, pace, fit: 0.6*relRuns + 0.4*pace, runsPerInn: runs/n, sr: balls > 0 ? runs/balls*100 : 0, avg: dis > 0 ? runs/dis : runs };
+  };
+  const overall = fitOf(mine);
+  const bands = BP_BANDS.map(b=>{
+    const arr = mine.filter(i=>i.band === b.key);
+    if(!arr.length) return { band:b, n:0 };
+    const s = fitOf(arr);
+    return Object.assign({ band:b, medianPos: bpMedian(arr.map(i=>i.pos)), shrunk: (s.n*s.fit + K*overall.fit)/(s.n + K) }, s);
   });
-  if(!Object.keys(posMap).length) return null;
-
-  let best = null;
-  Object.keys(posMap).forEach(pos=>{
-    const pm = posMap[pos];
-    const n = pm.innings;
-    const avg = pm.dismissals>0 ? (pm.runs/pm.dismissals) : pm.runs;
-    const sr = pm.balls>0 ? (pm.runs/pm.balls*100) : 0;
-    const positionRating = avg + sr/2;
-    const shrunkRating = (n/(n+k))*positionRating + (k/(n+k))*careerRating;
-    const confidence = n>=6 ? 'High' : (n>=3 ? 'Medium' : 'Low');
-    if(!best || shrunkRating > best.shrunkRating){
-      best = {position:+pos, innings:n, avg, sr, positionRating, shrunkRating, confidence};
-    }
-  });
-  return best;
+  const used = bands.filter(b=>b.n > 0);
+  const usual = used.slice().sort((a,b)=>b.n - a.n)[0];
+  const cand = used.filter(b=>b.n >= 2).sort((a,b)=>b.shrunk - a.shrunk)[0] || usual;
+  const lift = cand.shrunk - overall.fit;
+  let evidence = 'None';
+  if(cand.n >= 5 && lift >= 0.2) evidence = 'Clear'; else if(cand.n >= 3 && lift >= 0.1) evidence = 'Slight';
+  // Later groups have a low par, so beating it is easy and says little about where a player is most useful. The tool never suggests moving a player down the order.
+  if(cand.band.mid > usual.band.mid) evidence = 'None';
+  const rec = evidence === 'None' ? usual : cand;
+  let note;
+  if(mine.length < 3) note = 'Too few innings to say. Shown as their usual position.';
+  else if(used.length === 1) note = 'Has only batted in this position group, so there is nothing to compare it with.';
+  else if(evidence === 'None') note = 'No position group clearly beats their own average, so they stay in their usual role.';
+  else if(rec.band.key === usual.band.key) note = 'Their usual role is also where they do best.';
+  else note = `Does better in ${rec.band.label.toLowerCase()} than their own average, ahead of their usual ${usual.band.label.toLowerCase()}.`;
+  return { position: Math.round(rec.medianPos), innings: rec.n, avg: rec.avg, sr: rec.sr, positionRating: rec.fit, shrunkRating: rec.shrunk,
+           confidence: evidence === 'Clear' ? 'High' : evidence === 'Slight' ? 'Medium' : 'Low',
+           evidence, note, band: rec.band, usual, bands, overall, totalInnings: mine.length };
+}
+function bpEvidenceColor(e){ return e === 'Clear' ? 'var(--win)' : e === 'Slight' ? '#8a6300' : 'var(--muted)'; }
+function bpBandCells(best){
+  return best.bands.map(b=>{
+    if(!b.n) return '<td style="color:var(--muted)">—</td>';
+    const isRec = b.band.key === best.band.key, isUsual = b.band.key === best.usual.band.key;
+    const tip = `${b.n} innings · ${b.runs} runs (${b.runsPerInn.toFixed(1)} per innings) · SR ${b.sr.toFixed(0)} · pace vs team ${b.pace.toFixed(2)} · fit ${b.fit.toFixed(2)} (pulled toward own average: ${b.shrunk.toFixed(2)})`;
+    return `<td title="${tip}" style="${isRec && best.evidence !== 'None' ? 'background:rgba(46,125,79,0.14);font-weight:700;' : ''}${isUsual ? 'text-decoration:underline dotted;' : ''}">${b.n} inn · ${b.fit.toFixed(2)}</td>`;
+  }).join('');
+}
+function bpExplain(){
+  return '<strong>How to read this.</strong> Positions are grouped (openers 1–2, top order 3–4, middle 5–7, lower order 8+) because most players only have a few innings at any single number. Each cell shows innings and a fit index where 1.00 = the squad\'s par for that group (an opener faces far more balls than a No. 9, so each group has its own par). Fit = 60% runs per innings against that par + 40% pace against the team\'s strike rate in the same matches (runs count for more than speed), pulled toward the player\'s own overall level with the weight of 4 innings so two lucky innings can\'t decide it. A different group is only recommended when the player has 5 or more innings there (<em>Clear</em>) or 3 or more (<em>Slight</em>) and clearly beats their own average; otherwise they stay in their usual role. Later groups have a low par and are easy to beat, so the tool only ever suggests moving a player up the order, never down. Underlined = usual role; shaded = recommended. Hover a cell for the numbers.';
 }
 
 /* ---------------- PREDICT ---------------- */
@@ -3308,14 +3354,11 @@ function renderBestPositionAnalysis(){
   const el = document.getElementById('bestPositionAnalysis');
   const scopedMatches = currentAnalysisMatches();
   const rows = analysisPlayerPool().map(p=>({p, best: bestPositionFor(p.id, scopedMatches)})).filter(r=>r.best);
-  if(!rows.length){ el.innerHTML = '<div class="empty">No batting data logged yet within this scope.</div>'; return; }
-  rows.sort((a,b)=>a.best.position-b.best.position);
-  const rowHtml = r=>{
-    const confColor = r.best.confidence==='High' ? 'var(--win)' : (r.best.confidence==='Medium' ? '#8a6300' : 'var(--loss)');
-    return `<tr><td>#${r.best.position}</td><td class="name" style="cursor:pointer;color:var(--pitch);text-decoration:underline" onclick="jumpToProfile('${r.p.id}')">${r.p.name}</td><td style="color:${confColor};font-family:'Inter',sans-serif;font-weight:600">${r.best.confidence}</td><td>${r.best.innings}</td><td>${r.best.avg.toFixed(1)}</td><td>${r.best.sr.toFixed(1)}</td></tr>`;
-  };
-  el.innerHTML = collapsibleTableHtml('analysis-bestpos', rows, '<tr><th>Position</th><th>Player</th><th>Confidence</th><th>Inn. There</th><th>Raw Avg</th><th>Raw SR</th></tr>', rowHtml, 'renderBestPositionAnalysis', 10, true)
-    + '<div class="sub" style="margin-top:10px;margin-bottom:0">Recommendations are blended with career form when position-specific innings are few (see a player\'s profile for the full explanation). Multiple players can share a position here — this shows where each individual has performed best, not a conflict-free lineup. Use Selection & Rotation → Suggest XI for an actual XI with no overlaps.</div>';
+  if(!rows.length){ el.innerHTML = '<div class="empty">No batting data logged yet within this selection.</div>'; return; }
+  rows.sort((a,b)=>(a.best.band.mid - b.best.band.mid) || (b.best.positionRating - a.best.positionRating));
+  const rowHtml = r=>`<tr><td class="name" style="cursor:pointer;color:var(--pitch);text-decoration:underline" onclick="jumpToProfile('${r.p.id}')">${r.p.name}</td><td>${r.best.totalInnings}</td><td>${r.best.usual.band.short} (${r.best.usual.n})</td><td style="font-weight:700">${r.best.band.label}</td><td style="color:${bpEvidenceColor(r.best.evidence)};font-weight:600">${r.best.evidence === 'None' ? 'No change' : r.best.evidence}</td>${bpBandCells(r.best)}</tr>`;
+  el.innerHTML = collapsibleTableHtml('analysis-bestpos', rows, '<tr><th>Player</th><th>Inn</th><th>Usually bats (inn)</th><th>Recommended</th><th>Evidence</th>' + BP_BANDS.map(b=>`<th>${b.short}</th>`).join('') + '</tr>', rowHtml, 'renderBestPositionAnalysis', 10, true)
+    + `<div class="sub" style="margin-top:10px;margin-bottom:0">${bpExplain()}</div>`;
 }
 function anPitchOk(m){
   const el = document.getElementById('analysisPitch'); const f = el ? el.value : '';
@@ -3380,7 +3423,7 @@ function renderBowlingAnalysis(){
   const val = { wkts:r=>r.s.wkts, econ:r=>-r.s.econ, saved:r=>r.x.savedPerOver === null ? -99 : r.x.savedPerOver, overs:r=>r.s.overs }[key] || (r=>r.s.wkts);
   rows.sort((a,b)=>val(b)-val(a));
   const sel = `<div style="margin-bottom:10px"><label>Sort by</label><select onchange="setAnSort('bowl',this.value)">${[['wkts','Wickets'],['econ','Economy (lowest first)'],['saved','Runs saved per over'],['overs','Overs bowled']].map(o=>`<option value="${o[0]}" ${key===o[0]?'selected':''}>${o[1]}</option>`).join('')}</select></div>`;
-  const rowHtml = r=>`<tr><td class="name" style="cursor:pointer;color:var(--pitch);text-decoration:underline" onclick="jumpToProfile('${r.p.id}')">${r.p.name}</td><td>${r.s.innings}</td><td>${r.s.overs.toFixed(1)}</td><td>${r.s.wkts}</td><td>${(r.s.wkts/r.s.innings).toFixed(2)}</td><td>${r.s.econ.toFixed(2)}</td><td>${anSignCell(r.x.savedPerOver, 2)}</td><td>${r.s.avg>0?r.s.avg.toFixed(1):'—'}</td><td>${r.s.maidens}</td></tr>`;
+  const rowHtml = r=>`<tr><td class="name" style="cursor:pointer;color:var(--pitch);text-decoration:underline" onclick="jumpToProfile('${r.p.id}')">${r.p.name}</td><td>${r.s.innings}</td><td>${r.s.oversText}</td><td>${r.s.wkts}</td><td>${(r.s.wkts/r.s.innings).toFixed(2)}</td><td>${r.s.econ.toFixed(2)}</td><td>${anSignCell(r.x.savedPerOver, 2)}</td><td>${r.s.avg>0?r.s.avg.toFixed(1):'—'}</td><td>${r.s.maidens}</td></tr>`;
   el.innerHTML = sel + collapsibleTableHtml('analysis-bowling', rows, '<tr><th>Player</th><th>Inn</th><th>Overs</th><th>Wkts</th><th>Wkts / inn</th><th>Econ</th><th>Saved / over</th><th>Avg</th><th>Maidens</th></tr>', rowHtml, 'renderBowlingAnalysis', 10, true)
     + `<div class="sub" style="margin-top:10px;margin-bottom:0"><strong>Saved / over</strong> = runs per over conceded below (+) or above (&minus;) the opposition's own scoring rate in that match. Positive means the bowler held them under what they scored overall that day. It lets low-scoring baseball matches and high-scoring turf matches be compared fairly.${note}</div>`;
 }
@@ -3521,7 +3564,7 @@ window.exportCSVBatting = function(){
 window.exportCSVBowling = function(){
   let csv = 'Player,Innings,Overs,Wickets,Economy,Average,Maidens\n';
   players.forEach(p=>{ const s = bowlingStatsFor(p.id);
-    if(s.innings>0) csv += `${p.name},${s.innings},${s.overs.toFixed(1)},${s.wkts},${s.econ.toFixed(2)},${s.avg.toFixed(1)},${s.maidens}\n`; });
+    if(s.innings>0) csv += `${p.name},${s.innings},${s.oversText},${s.wkts},${s.econ.toFixed(2)},${s.avg.toFixed(1)},${s.maidens}\n`; });
   copyToClipboard(csv, 'Bowling CSV');
 };
 window.importSeasonData = async function(){
@@ -3835,7 +3878,7 @@ window.renderPlayerProfile = function(playerId){
     }
     if(perf.bowling && perf.bowling.overs>0){
       const bw = perf.bowling;
-      const econ = bw.overs>0 ? (bw.runsConceded/bw.overs) : 0;
+      const econ = bw.overs>0 ? (bw.runsConceded/(miOversToBalls(bw.overs)/6)) : 0;
       bowlingLog.push({date:m.date, opp:m.opposition, overs:bw.overs, runsCon:bw.runsConceded, wkts:bw.wickets, econ, maidens:bw.maidens});
     }
     if(perf.fielding && (perf.fielding.catches+perf.fielding.runouts+perf.fielding.stumpings+perf.fielding.drops)>0){
@@ -3903,14 +3946,17 @@ window.renderPlayerProfile = function(playerId){
   const bestPos = bestPositionFor(playerId, scopedMatches);
   html += `<div class="card"><h3>Recommended Batting Position</h3>`;
   if(bestPos){
-    const confColor = bestPos.confidence==='High' ? 'var(--win)' : (bestPos.confidence==='Medium' ? 'var(--amber)' : 'var(--loss)');
+    const ec = bpEvidenceColor(bestPos.evidence);
     html += `<div class="grid-cards" style="margin-bottom:0">
-      <div class="stat-card"><div class="num">#${bestPos.position}</div><div class="lbl">Recommended Position</div></div>
-      <div class="stat-card" style="border-left-color:${confColor}"><div class="num" style="color:${confColor}">${bestPos.confidence}</div><div class="lbl">Confidence (${bestPos.innings} inn. there)</div></div>
-      <div class="stat-card"><div class="num">${bestPos.avg.toFixed(1)}</div><div class="lbl">Raw Avg at this position</div></div>
-      <div class="stat-card"><div class="num">${bestPos.sr.toFixed(1)}</div><div class="lbl">Raw SR at this position</div></div>
+      <div class="stat-card"><div class="num" style="font-size:18px">${bestPos.band.label}</div><div class="lbl">Recommended (around #${bestPos.position})</div></div>
+      <div class="stat-card" style="border-left-color:${ec}"><div class="num" style="color:${ec}">${bestPos.evidence === 'None' ? 'No change' : bestPos.evidence}</div><div class="lbl">Evidence (${bestPos.innings} inn. there)</div></div>
+      <div class="stat-card"><div class="num" style="font-size:18px">${bestPos.usual.band.short}</div><div class="lbl">Usually bats (${bestPos.usual.n} of ${bestPos.totalInnings} inn.)</div></div>
+      <div class="stat-card"><div class="num">${bestPos.overall.fit.toFixed(2)}</div><div class="lbl">Own overall fit (1.00 = squad par)</div></div>
     </div>
-    <div class="sub" style="margin-top:10px;margin-bottom:0">Blends position-specific performance with career performance, weighted by how many innings they've had there (shrinkage) — so a single big score doesn't get overweighted. Confidence: Low = 1-2 innings there, Medium = 3-5, High = 6+.</div>`;
+    <div class="sub" style="margin:10px 0">${bestPos.note}</div>
+    <table><tr><th>Position group</th><th>Inn</th><th>Runs</th><th>Runs / inn</th><th>SR</th><th>Pace vs team</th><th>Fit</th></tr>
+    ${bestPos.bands.map(b=> b.n ? `<tr style="${b.band.key===bestPos.band.key ? 'background:rgba(46,125,79,0.10);font-weight:600' : ''}"><td>${b.band.label}${b.band.key===bestPos.usual.band.key ? ' (usual)' : ''}</td><td>${b.n}</td><td>${b.runs}</td><td>${b.runsPerInn.toFixed(1)}</td><td>${b.sr.toFixed(0)}</td><td>${b.pace.toFixed(2)}</td><td>${b.fit.toFixed(2)}</td></tr>` : `<tr><td>${b.band.label}</td><td colspan="6" style="color:var(--muted)">Not tried</td></tr>`).join('')}</table>
+    <div class="sub" style="margin-top:10px;margin-bottom:0">${bpExplain()}</div>`;
   } else {
     html += `<div class="empty">No batting position data logged yet for this player.</div>`;
   }
@@ -3988,7 +4034,7 @@ function computeMVPTable(matchList, playerPool){
       }
       if(perf.bowling && perf.bowling.overs>0){
         const w = perf.bowling.wickets;
-        wkts += w; oversNum += perf.bowling.overs; runsCon += perf.bowling.runsConceded; inningsBowl++;
+        wkts += w; oversNum += miOversToBalls(perf.bowling.overs)/6; runsCon += perf.bowling.runsConceded; inningsBowl++;
         econAdjRunsCon += perf.bowling.runsConceded*pf; // same logic applied to economy, symmetric with strike rate
         if(w>=2) bigContrib = true;
       }
