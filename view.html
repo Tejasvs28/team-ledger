@@ -244,7 +244,7 @@
     <!-- MVP -->
     <div class="tab" id="tab-mvp">
       <h2>MVP</h2>
-      <div class="sub">Composite score: Batting 40% + Bowling 40% + All-Round Bonus 10% + Team Impact 10% (fielding scored separately below). Small-sample shrinkage applied throughout; pitch-adjusted for fair comparison across grounds.</div>
+      <div class="sub">MVP index = each player's Match Impact per match (each win is worth 100 points shared between the players who produced it, half batting and half bowling; losses count as 0), pulled toward the squad average (1.00) with the weight of 3 matches. Not rescaled to the best player. "Likely rank" is the range a player lands in for 80% of re-runs of the season on a random mix of the same matches: treat overlapping ranges as level. Fielding is ranked separately below.</div>
       <div class="card">
         <label>Seasons (select one or more — none selected shows every season)</label>
         <div class="checklist" id="mvpSeasonChecklist"></div>
@@ -276,9 +276,9 @@
           <div class="field"><label>To Date</label><input type="date" id="miToDate" onchange="renderMatchImpactTab()"></div>
         </div>
         <div class="row" style="margin-top:12px">
-          <div class="field"><label>Min matches (overall)</label><input type="number" min="1" id="miMinMatches" value="6" onchange="renderMatchImpactTab()"></div>
-          <div class="field"><label>Min innings (batting)</label><input type="number" min="1" id="miMinInnings" value="6" onchange="renderMatchImpactTab()"></div>
-          <div class="field"><label>Min spells (bowling)</label><input type="number" min="1" id="miMinSpells" value="5" onchange="renderMatchImpactTab()"></div>
+          <div class="field"><label>Min matches (overall)</label><input type="number" min="1" id="miMinMatches" value="8" onchange="renderMatchImpactTab()"></div>
+          <div class="field"><label>Min innings (batting)</label><input type="number" min="1" id="miMinInnings" value="8" onchange="renderMatchImpactTab()"></div>
+          <div class="field"><label>Min spells (bowling)</label><input type="number" min="1" id="miMinSpells" value="8" onchange="renderMatchImpactTab()"></div>
         </div>
         <label style="display:flex;align-items:center;gap:6px;text-transform:none;font-size:13px;color:var(--ink);margin-top:12px"><input type="checkbox" id="miIncludeInactive" onchange="renderMatchImpactTab()" style="width:auto">Include inactive players</label>
       </div>
@@ -1650,7 +1650,7 @@ window.renderMVPTab = function(){
     document.getElementById('fielderRankTable').innerHTML=''; document.getElementById('keeperRankTable').innerHTML='';
     return;
   }
-  renderMVPRankTable(table, 'mvpTopTable', 'mvpExpandBtn');
+  renderMVPIndexTable(scoped, includeInactive);
   renderFielderRankTable(table);
   const bestBatsman = table.filter(r=>r.inningsBat>0).sort((a,b)=>b.battingScore-a.battingScore)[0];
   const bestBowler = table.filter(r=>r.inningsBowl>0).sort((a,b)=>b.bowlingScore-a.bowlingScore)[0];
@@ -1672,17 +1672,7 @@ window.renderMVPTab = function(){
     ${highlightCard('Most Improved', mostImproved, mostImproved?`Rating rose from ${mostImproved.r1.toFixed(1)} to ${mostImproved.r2.toFixed(1)} (1st half of season vs 2nd)`:'Not enough matches yet to split into two halves')}
     ${highlightCard('Biggest Match Winner', biggestMatchWinner, biggestMatchWinner?`Big contribution in ${biggestMatchWinner.bigContribWins} of ${biggestMatchWinner.winsPlayed} wins played`:'')}
   </div>`;
-  const mvp = table[0];
-  const runnerUp = table[1];
-  let winnerHtml = `<div class="stat-card" style="border-left-color:var(--amber)"><div class="num" style="font-size:22px;cursor:pointer" onclick="jumpToProfile('${mvp.p.id}')">${mvp.p.name}</div><div class="lbl">MVP — Score ${mvp.total.toFixed(1)}/100</div></div>
-    <div class="sub" style="margin-top:12px">
-      Batting contributed ${mvp.battingScore.toFixed(1)}/40, bowling ${mvp.bowlingScore.toFixed(1)}/40, all-round versatility ${mvp.allRounderScore.toFixed(1)}/10, and team impact ${mvp.teamImpactScore.toFixed(1)}/10
-      (a big contribution in ${mvp.bigContribWins} of the ${mvp.winsPlayed} wins they played in). Fielding is scored separately — see the table below.
-    </div>`;
-  if(runnerUp && (mvp.total - runnerUp.total) < 3){
-    winnerHtml += `<div class="sub" style="margin-top:10px;color:var(--amber)">This is close — ${runnerUp.p.name} is only ${(mvp.total-runnerUp.total).toFixed(1)} points behind (score ${runnerUp.total.toFixed(1)}). Check the breakdown columns in the table above to see exactly where the gap is.</div>`;
-  }
-  winnerEl.innerHTML = winnerHtml;
+  renderMVPWinner(scoped, includeInactive, winnerEl);
 };
 
 /* ---------------- ASK THE TEAM BOT (read-only mirror of the admin app's chatbot) ---------------- */
@@ -1723,6 +1713,7 @@ function buildStatsContextSummary(){
   });
 
   const mvpTable = (typeof computeMVPTable === 'function') ? computeMVPTable(matches) : [];
+  const mvpIdxTable = computeMVPIndex(matches);
   const playersSummary = players.map(p=>{
     const bat = battingStatsFor(p.id);
     const bowl = bowlingStatsFor(p.id);
@@ -1733,7 +1724,7 @@ function buildStatsContextSummary(){
       battingInnings: bat.innings, runs: bat.runs, battingAvg: +bat.avg.toFixed(1), strikeRate: +bat.sr.toFixed(1),
       bowlingInnings: bowl.innings, wickets: bowl.wkts, economy: +bowl.econ.toFixed(2),
       catches: field.catches, runouts: field.runouts, stumpings: field.stumpings,
-      mvpScore: mvpRow && mvpRow.total!=null ? +mvpRow.total.toFixed(1) : null
+      mvpIndex: (()=>{ const x = mvpIdxTable.find(r=>r.pid===p.id); return x ? +x.idx.toFixed(2) : null; })()
     };
   });
 
@@ -1898,7 +1889,8 @@ function miAggregate(){
     const bat = rs.filter(r=>r.bats), bowl = rs.filter(r=>r.bowls);
     out.push({
       pid, matches: rs.length, wins: wins.length, losses: losses.length, innings: bat.length, spells: bowl.length,
-      impact: sum(wins, r=>r.credit)/rs.length,                         // per match played (losses count as 0)
+      impact: sum(wins, r=>r.credit)/rs.length,
+      impactL: (sum(wins, r=>r.credit) + 0.5*sum(losses, r=>r.credit))/rs.length,                         // per match played (losses count as 0)
       batPart: sum(wins, r=>r.batPart)/rs.length,
       bowlPart: sum(wins, r=>r.bowlPart)/rs.length,
       perWin: wins.length ? sum(wins, r=>r.credit)/wins.length : null,
@@ -1937,30 +1929,31 @@ function renderMatchImpactTab(){
   const shown = expand ? all : all.filter(r=>r.matches >= minM);
   if(!all.length){ elOverall.innerHTML = '<div class="empty">No matches with both team scores logged in this scope.</div>'; }
   else {
-    let h = '<table><tr><th>#</th><th>Player</th><th>Matches (wins)</th><th>Match Impact / match</th><th>Batting part</th><th>Bowling part</th><th>Per win played</th><th>In losses (per loss)</th><th>Top of a win</th></tr>';
+    let h = '<table><tr><th>#</th><th>Player</th><th>Matches (wins)</th><th>Match Impact / match</th><th>Batting part</th><th>Bowling part</th><th>Per win played</th><th>Incl. losses at half</th><th>In losses (per loss)</th><th>Top of a win</th></tr>';
     shown.forEach((r,i)=>{
-      h += `<tr><td>${i+1}</td><td>${miName(r.pid)}</td><td>${r.matches} (${r.wins})</td><td style="font-weight:700">${miFmt(r.impact)}</td>${miCell(r.batPart)}${miCell(r.bowlPart)}${miCell(r.perWin)}<td style="color:var(--muted)">${miFmt(r.perLoss)}</td><td>${r.led}</td></tr>`;
+      const prov = r.matches < 10;
+      h += `<tr><td>${i+1}</td><td>${miName(r.pid)}</td><td style="${prov?'color:var(--loss)':''}">${r.matches} (${r.wins})${prov?' ⚠':''}</td><td style="font-weight:700">${miFmt(r.impact)}</td>${miCell(r.batPart)}${miCell(r.bowlPart)}${miCell(r.perWin)}<td>${miFmt(r.impactL)}</td><td style="color:var(--muted)">${miFmt(r.perLoss)}</td><td>${r.led}</td></tr>`;
     });
     h += '</table>';
-    h += `<div class="sub" style="margin-top:8px;margin-bottom:0">Match Impact = Batting part + Bowling part. It is the average share of a win the player produced, per match played, where one whole team win = 100 points. Matches we lost count as 0 here; what a player produced in those is shown in the muted "In losses" column and is not part of the score. Fielding is not included.</div>`;
+    h += `<div class="sub" style="margin-top:8px;margin-bottom:0">Match Impact = Batting part + Bowling part. It is the average share of a win the player produced, per match played, where one whole team win = 100 points. Matches we lost count as 0 in the main score. "Incl. losses at half" adds half of what the player produced in matches we lost, so a standout game in a defeat is not ignored. ⚠ = fewer than 10 matches (provisional). Fielding is not included.</div>`;
     if(!expand) h += note(minM, 'matches');
     elOverall.innerHTML = h;
   }
   const btn = document.getElementById('miExpandBtn'); if(btn) btn.textContent = expand ? 'Show only qualified players' : 'Show everyone';
 
-  // --- Batting (impact on winning, per innings) ---
-  const bat = data.filter(r=>r.innings >= (expand?1:minI)).sort((a,b)=>b.batPerInn - a.batPerInn);
-  let hb = '<table><tr><th>#</th><th>Player</th><th>Innings</th><th>Runs (balls)</th><th>Batting part / innings</th></tr>';
-  bat.forEach((r,i)=>{ hb += `<tr><td>${i+1}</td><td>${miName(r.pid)}</td><td>${r.innings}</td><td>${r.runs} (${r.balls})</td><td style="font-weight:700">${miFmt(r.batPerInn)}</td></tr>`; });
-  hb += '</table><div class="sub" style="margin-top:8px;margin-bottom:0">Winning-match batting credit averaged over every innings (innings in losses count as 0).</div>';
-  document.getElementById('miBatRank').innerHTML = bat.length ? hb + (expand ? '' : note(minI, 'innings')) : '<div class="empty">No batters meet the minimum in this scope.</div>';
+  // --- Batting (winning impact, per match played) ---
+  const bat = data.filter(r=>r.innings > 0 && (expand || (r.matches >= minM && r.innings >= minI))).sort((a,b)=>b.batPart - a.batPart);
+  let hb = '<table><tr><th>#</th><th>Player</th><th>Matches</th><th>Innings</th><th>Runs (balls)</th><th>Batting part / match</th></tr>';
+  bat.forEach((r,i)=>{ hb += `<tr><td>${i+1}</td><td>${miName(r.pid)}</td><td>${r.matches}</td><td>${r.innings}</td><td>${r.runs} (${r.balls})</td><td style="font-weight:700">${miFmt(r.batPart)}</td></tr>`; });
+  hb += '</table><div class="sub" style="margin-top:8px;margin-bottom:0">Winning-match batting credit averaged over every match played (matches we lost, or where the player didn\'t bat, count as 0).</div>';
+  document.getElementById('miBatRank').innerHTML = bat.length ? hb + (expand ? '' : note(minM + ' matches or ' + minI, 'innings')) : '<div class="empty">No batters meet the minimum in this scope.</div>';
 
-  // --- Bowling (impact on winning, per spell) ---
-  const bowl = data.filter(r=>r.spells >= (expand?1:minS)).sort((a,b)=>b.bowlPerSpell - a.bowlPerSpell);
-  let hw = '<table><tr><th>#</th><th>Player</th><th>Spells</th><th>Wkts-Runs (overs)</th><th>Bowling part / spell</th></tr>';
-  bowl.forEach((r,i)=>{ hw += `<tr><td>${i+1}</td><td>${miName(r.pid)}</td><td>${r.spells}</td><td>${r.wk}-${r.rc} (${Math.floor(r.bo/6)}.${r.bo%6})</td><td style="font-weight:700">${miFmt(r.bowlPerSpell)}</td></tr>`; });
-  hw += '</table><div class="sub" style="margin-top:8px;margin-bottom:0">Winning-match bowling credit averaged over every spell: half from the share of the opposition\'s wickets, half from the share of runs saved against their scoring pace.</div>';
-  document.getElementById('miBowlRank').innerHTML = bowl.length ? hw + (expand ? '' : note(minS, 'spells')) : '<div class="empty">No bowlers meet the minimum in this scope.</div>';
+  // --- Bowling (winning impact, per match played) ---
+  const bowl = data.filter(r=>r.spells > 0 && (expand || (r.matches >= minM && r.spells >= minS))).sort((a,b)=>b.bowlPart - a.bowlPart);
+  let hw = '<table><tr><th>#</th><th>Player</th><th>Matches</th><th>Spells</th><th>Overs</th><th>Wkts-Runs</th><th>Bowling part / match</th><th>Per spell</th></tr>';
+  bowl.forEach((r,i)=>{ hw += `<tr><td>${i+1}</td><td>${miName(r.pid)}</td><td>${r.matches}</td><td>${r.spells}</td><td>${Math.floor(r.bo/6)}.${r.bo%6}</td><td>${r.wk}-${r.rc}</td><td style="font-weight:700">${miFmt(r.bowlPart)}</td><td style="color:var(--muted)">${miFmt(r.bowlPerSpell)}</td></tr>`; });
+  hw += '</table><div class="sub" style="margin-top:8px;margin-bottom:0">Ranked per match played, so occasional bowlers are not ranked on a couple of good spells. Bowling credit in wins: half from the share of the opposition\'s wickets, half from the share of runs saved against their scoring pace. "Per spell" is shown for reference only.</div>';
+  document.getElementById('miBowlRank').innerHTML = bowl.length ? hw + (expand ? '' : note(minM + ' matches and ' + minS, 'spells')) : '<div class="empty">No bowlers meet the minimum in this scope.</div>';
 
   renderMatchImpactMatchTable();
 }
@@ -1991,6 +1984,80 @@ function renderMatchImpactMatchTable(){
 window.renderMatchImpactTab = renderMatchImpactTab;
 window.renderMatchImpactMatchTable = renderMatchImpactMatchTable;
 window.renderMatchImpactSeasonSelect = renderMatchImpactSeasonSelect;
+
+/* ---------------- MVP (season-long) = Match Impact per match, shrunk toward the squad average ---------------- */
+const MVP_K = 3, MVP_MIN = 6;
+function mvpIndexFromKeys(keys, byKey){
+  const P = {};
+  keys.forEach(k=>(byKey[k]||[]).forEach(r=>{
+    const a = P[r.pid] = P[r.pid] || { pid:r.pid, n:0, wins:0, win:0, loss:0, bat:0, bowl:0 };
+    a.n++;
+    if(r.isWin){ a.wins++; a.win += r.credit; a.bat += r.batPart; a.bowl += r.bowlPart; } else a.loss += r.credit;
+  }));
+  const arr = Object.values(P);
+  const q = arr.filter(a=>a.n >= MVP_MIN);
+  const base = q.length >= 3 ? q : arr;
+  const mean = f => base.reduce((s,a)=>s + f(a)/a.n, 0)/(base.length || 1);
+  const mW = mean(a=>a.win) || 1, mL = mean(a=>a.win + 0.5*a.loss) || 1;
+  arr.forEach(a=>{
+    const raw = a.win/a.n/mW, rawL = (a.win + 0.5*a.loss)/a.n/mL;
+    a.idx = (a.n*raw + MVP_K)/(a.n + MVP_K);       // 1.00 = squad average
+    a.idxL = (a.n*rawL + MVP_K)/(a.n + MVP_K);     // same, with losses counted at half
+    a.batPM = a.bat/a.n; a.bowlPM = a.bowl/a.n;
+  });
+  return arr.sort((x,y)=>y.idx - x.idx);
+}
+function mvpTier(idx){ return idx >= 1.5 ? 1 : idx >= 0.9 ? 2 : idx >= 0.5 ? 3 : 4; }
+// Returns players sorted by index. Qualified players (>= MVP_MIN matches) get .rank and, with enough matches, a likely rank range.
+function computeMVPIndex(matchList, includeInactive){
+  if(includeInactive === undefined) includeInactive = true;
+  const isVis = pid => { const p = players.find(x=>x.id === pid); return !!p && (includeInactive || p.active !== false); };
+  const { rows } = computeMatchImpactRows();
+  const byKey = {}; rows.forEach(r=>{ (byKey[r.key] = byKey[r.key] || []).push(r); });
+  const keys = Array.from(new Set((matchList||[]).map(miMatchKey))).filter(k=>byKey[k]);
+  const arr = mvpIndexFromKeys(keys, byKey).filter(a=>isVis(a.pid));   // squad average is still taken over everyone
+  const qual = arr.filter(a=>a.n >= MVP_MIN);
+  qual.forEach((a,i)=>{ a.rank = i+1; });
+  if(keys.length >= 10 && qual.length >= 3){
+    let seed = 12345; const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0)/4294967296; };
+    const rk = {}; qual.forEach(a=>{ rk[a.pid] = []; });
+    for(let b=0;b<300;b++){
+      const ks = []; for(let i=0;i<keys.length;i++) ks.push(keys[Math.floor(rnd()*keys.length)]);
+      const res = mvpIndexFromKeys(ks, byKey).filter(a=>a.n >= MVP_MIN && isVis(a.pid));
+      res.forEach((a,i)=>{ if(rk[a.pid]) rk[a.pid].push(i+1); });
+    }
+    qual.forEach(a=>{ const v = rk[a.pid].sort((x,y)=>x-y); if(v.length >= 30){ a.lo = v[Math.floor(0.1*(v.length-1))]; a.hi = v[Math.floor(0.9*(v.length-1))]; } });
+  }
+  return arr;
+}
+function mvpVisible(matchList, includeInactive){ return computeMVPIndex(matchList, !!includeInactive); }
+function renderMVPIndexTable(matchList, includeInactive){
+  const el = document.getElementById('mvpTopTable'); if(!el) return;
+  const all = mvpVisible(matchList, includeInactive);
+  const shown = mvpShowAll ? all : all.filter(a=>a.n >= MVP_MIN);
+  let h = '<table><tr><th>#</th><th>Player</th><th>Matches (wins)</th><th>MVP index</th><th>Likely rank</th><th>Tier</th><th>Batting part</th><th>Bowling part</th><th>Index incl. losses</th></tr>';
+  shown.forEach(a=>{
+    const prov = a.n < 10;
+    const range = a.lo ? (a.lo === a.hi ? `${a.lo}` : `${a.lo}–${a.hi}`) : '—';
+    h += `<tr><td>${a.rank || '—'}</td><td class="name" style="cursor:pointer;color:var(--pitch);text-decoration:underline" onclick="jumpToProfile('${a.pid}')">${playerName(a.pid)}</td>`
+       + `<td style="${prov?'color:var(--loss)':''}">${a.n} (${a.wins})${prov?' ⚠':''}</td><td style="font-weight:700">${a.idx.toFixed(2)}</td><td>${range}</td><td>${mvpTier(a.idx)}</td>`
+       + `<td>${a.batPM.toFixed(1)}</td><td>${a.bowlPM.toFixed(1)}</td><td style="color:var(--muted)">${a.idxL.toFixed(2)}</td></tr>`;
+  });
+  h += '</table><div class="sub" style="margin-top:10px;margin-bottom:0">1.00 = the squad average. Tier 1 = 1.5 or more (well above average), Tier 2 = 0.9–1.5, Tier 3 = 0.5–0.9, Tier 4 = under 0.5. "Likely rank" is the range the player lands in for 80% of re-runs of the season on a random mix of the same matches — treat players whose ranges overlap as level. ⚠ = fewer than 10 matches, so provisional (the score is already pulled toward the squad average). Players with under ' + MVP_MIN + ' matches are listed under "Show All Players".</div>';
+  el.innerHTML = h;
+  const btn = document.getElementById('mvpExpandBtn'); if(btn) btn.textContent = mvpShowAll ? 'Show Qualified Players Only' : `Show All Players (${all.length})`;
+}
+function renderMVPWinner(matchList, includeInactive, el){
+  const q = mvpVisible(matchList, includeInactive).filter(a=>a.n >= MVP_MIN);
+  if(!q.length){ el.innerHTML = '<div class="empty">Not enough matches in this scope.</div>'; return; }
+  const top = q[0];
+  const tied = q.filter(a=>top.idx - a.idx < 0.3);
+  const name = pid => playerName(pid);
+  let h = `<div class="stat-card" style="border-left-color:var(--amber)"><div class="num" style="font-size:22px;cursor:pointer" onclick="jumpToProfile('${top.pid}')">${name(top.pid)}</div><div class="lbl">MVP — index ${top.idx.toFixed(2)} (squad average = 1.00)</div></div>
+    <div class="sub" style="margin-top:12px">Produced ${top.batPM.toFixed(1)} batting and ${top.bowlPM.toFixed(1)} bowling points per match across ${top.n} matches (${top.wins} wins). Fielding is ranked separately below.</div>`;
+  if(tied.length > 1) h += `<div class="sub" style="margin-top:10px;color:var(--amber)">Too close to separate: ${tied.map(a=>name(a.pid)+' ('+a.idx.toFixed(2)+')').join(', ')} are within 0.3 of each other. Treat them as level.</div>`;
+  el.innerHTML = h;
+}
 
 function renderAll(){
   renderDashboard(); renderMatchLog(); renderSeasonSelect();
