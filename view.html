@@ -1456,6 +1456,18 @@ function renderBattingAnalysis(){
   el.innerHTML = sel + collapsibleTableHtml('analysis-batting', rows, '<tr><th>Player</th><th>Inn</th><th>NO</th><th>Runs</th><th>Balls</th><th>Avg</th><th>SR</th><th>Pace vs team</th><th>HS</th><th>50s</th><th>Boundary%</th></tr>', rowHtml, 'renderBattingAnalysis', 10, true)
     + `<div class="sub" style="margin-top:10px;margin-bottom:0">NO = not outs (Avg equals total runs if never out). <strong>Pace vs team</strong> = runs scored divided by what an average batter on the team made off the same balls in the same matches (1.00 = team pace, above 1 = scored faster than the team). It lets baseball-diamond and turf innings be compared fairly.${note}</div>`;
 }
+function renderBestPositionAnalysis(){
+  const el = document.getElementById('bestPositionAnalysis');
+  const scopedMatches = currentAnalysisMatches();
+  const rows = analysisPlayerPool().map(p=>({p, best: bestPositionFor(p.id, scopedMatches)})).filter(r=>r.best);
+  if(!rows.length){ el.innerHTML = '<div class="empty">No batting data logged yet within this scope.</div>'; return; }
+  rows.sort((a,b)=>a.best.position-b.best.position);
+  const rowHtml = r=>{
+    const confColor = r.best.confidence==='High' ? 'var(--win)' : (r.best.confidence==='Medium' ? '#8a6300' : 'var(--loss)');
+    return `<tr><td>#${r.best.position}</td><td class="name" style="cursor:pointer;color:var(--pitch);text-decoration:underline" onclick="jumpToProfile('${r.p.id}')">${r.p.name}</td><td style="color:${confColor};font-family:'Inter',sans-serif;font-weight:600">${r.best.confidence}</td><td>${r.best.innings}</td><td>${r.best.avg.toFixed(1)}</td><td>${r.best.sr.toFixed(1)}</td></tr>`;
+  };
+  el.innerHTML = collapsibleTableHtml('analysis-bestpos', rows, '<tr><th>Position</th><th>Player</th><th>Confidence</th><th>Inn. There</th><th>Raw Avg</th><th>Raw SR</th></tr>', rowHtml, 'renderBestPositionAnalysis', 10, true);
+}
 function renderBowlingAnalysis(){
   const el = document.getElementById('bowlingAnalysis');
   const scopedMatches = currentAnalysisMatches();
