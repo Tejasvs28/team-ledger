@@ -2121,8 +2121,8 @@ function renderMVPProgress(matchList, includeInactive){
   const cell = {}; // pid -> season -> {n, pts}
   rows.forEach(r=>{ const s = seasonOf[r.key]; if(!s) return; const c = ((cell[r.pid] = cell[r.pid] || {})[s] = cell[r.pid][s] || { n:0, pts:0 });
     c.n++; c.pts += r.isWin ? r.credit : 0.5*r.credit; });
-  const seasonsAll = seasons; seasons = seasonsAll.filter(s=>list.some(a=>cell[a.pid] && cell[a.pid][s] && cell[a.pid][s].n >= 3));
-  let h = '<div class="sub" style="margin-bottom:10px">Average MVP points per match in each season (wins in full, losses at half). Seasons with fewer than 3 matches for a player are left blank; these are raw season averages, not pulled toward the squad average, so short seasons swing.</div><div style="overflow-x:auto"><table><tr><th>Player</th>' + seasons.map(s=>`<th>${s}</th>`).join('') + '<th>Last season vs the one before</th></tr>';
+  const seasonsAll = seasons; seasons = seasonsAll.filter(s=>list.some(a=>cell[a.pid] && cell[a.pid][s] && cell[a.pid][s].n >= 3)).slice(-4);   // most recent 4 seasons
+  let h = '<div class="sub" style="margin-bottom:10px">Average MVP points per match in each season (wins in full, losses at half). Shows the most recent 4 seasons. Seasons with fewer than 3 matches for a player are left blank; these are raw season averages, not pulled toward the squad average, so short seasons swing.</div><div style="overflow-x:auto"><table><tr><th>Player</th>' + seasons.map(s=>`<th>${s}</th>`).join('') + '<th>Last season vs the one before</th></tr>';
   list.forEach(a=>{
     const vals = seasons.map(s=>{ const c = cell[a.pid] && cell[a.pid][s]; return c && c.n >= 3 ? { v:c.pts/c.n, n:c.n } : null; });
     const have = vals.map((v,i)=>v?i:-1).filter(i=>i>=0);
