@@ -591,8 +591,8 @@
           <h3>How This Is Calculated</h3>
           <div class="sub" style="margin-bottom:0">
             <strong>The MVP index is Match Impact per match, plus half credit for matches we lost.</strong> Each match's 100 points are shared between the players who produced the result (half batting, half bowling; see the Match Impact tab). Points earned in wins count in full and points earned in losses count at half, then are averaged over every match the player played. That is an even blend of winning impact and overall contribution, so a standout game in a defeat counts and winning still matters more. The "Winning-only index" column is the Match Impact version, for comparison.<br><br>
-            <strong>1.00 is the squad average.</strong> The average is taken over everyone with at least 6 matches. A player with few matches is pulled toward 1.00 with the weight of 3 matches, so 6 great games can't beat 30 consistent ones. Nothing is rescaled to the best player, so adding or removing a player doesn't change anyone else's score.<br><br>
-            <strong>Tiers and "Likely rank"</strong> show how much to trust the order. Likely rank is the range a player lands in for 80% of re-runs of the season using a random mix of the same matches. If two players' ranges overlap, treat them as level. The "Index incl. losses" column counts what players produced in lost matches at half value.<br><br>
+            <strong>Points per match, with the squad average shown above the table.</strong> The average is taken over everyone with at least 6 matches. A player with few matches is pulled toward that average with the weight of 3 matches, so 6 great games can't beat 30 consistent ones. Nothing is rescaled to the best player, so adding or removing a player doesn't change anyone else's score.<br><br>
+            <strong>Tier, Rank certainty and Trend</strong> show how much to trust the order and which way it is moving. Rank certainty comes from re-running the season on a random mix of the same matches: Firm means the rank barely moves, Uncertain means it could be several places either way. Trend compares the last 8 matches with everything before them, relative to teammates. The Progression table below shows each season.<br><br>
             <strong>Fielding is not part of this score</strong> — catches depend on where the ball goes, so keepers and fielders are ranked separately below.<br><br>
             <strong>What this can't see:</strong> run-outs, extras, dot balls, opponent strength or the state of a chase. With 40-odd matches in total, the middle of the table is close and small gaps are noise.
           </div>
@@ -602,6 +602,7 @@
           <div id="mvpTopTable"></div>
           <button class="btn outline small" id="mvpExpandBtn" onclick="toggleMVPExpand()" style="margin-top:10px">Show All Players</button>
         </div>
+        <div class="card"><h3>Progression by Season</h3><div id="mvpProgress"></div></div>
         <div class="card"><h3>Category Highlights</h3><div id="mvpHighlights"></div></div>
         <div class="card"><h3>Most Valuable Player</h3><div id="mvpWinner"></div></div>
         <div class="card">
@@ -3831,13 +3832,14 @@ window.renderPlayerProfile = function(playerId){
       const range = mine.lo ? (mine.lo===mine.hi ? `${mine.lo}` : `${mine.lo}–${mine.hi}`) : '—';
       html += `<div class="grid-cards" style="margin-bottom:0">
       <div class="stat-card"><div class="num">${mine.rank ? '#'+mine.rank : '—'}</div><div class="lbl">MVP Rank${mine.rank ? ' (of '+mi.filter(x=>x.rank).length+')' : ' (under '+MVP_MIN+' matches)'}</div></div>
-      <div class="stat-card"><div class="num">${mine.idxL.toFixed(2)}</div><div class="lbl">MVP index (squad avg = 1.00)</div></div>
-      <div class="stat-card"><div class="num">${range}</div><div class="lbl">Likely rank range</div></div>
+      <div class="stat-card"><div class="num">${mine.pts.toFixed(1)}</div><div class="lbl">MVP points / match (squad avg ${mine.base.toFixed(1)})</div></div>
+      <div class="stat-card"><div class="num">${mine.trend ? ({up:'▲ Improving','lean-up':'↗ Leaning up',down:'▼ Slipping','lean-down':'↘ Leaning down',steady:'● Steady'})[mine.trend.label] : '—'}</div><div class="lbl">Trend (last 8 matches vs earlier)</div></div>
       <div class="stat-card"><div class="num">${mine.batPM.toFixed(1)}</div><div class="lbl">Batting part / match</div></div>
       <div class="stat-card"><div class="num">${mine.bowlPM.toFixed(1)}</div><div class="lbl">Bowling part / match</div></div>
       <div class="stat-card"><div class="num">${mine.n} (${mine.wins})</div><div class="lbl">Matches (wins)${mine.n<10?' ⚠ provisional':''}</div></div>
     </div>`;
     }
+    html += mvpFormSvg(playerId, scopedMatches);
     html += `
     <div class="sub" style="margin-top:10px;margin-bottom:0">${fieldingRankText} Fielding isn't part of the MVP score — see the MVP tab for the full breakdown and formula.</div>`;
   } else {
@@ -4385,11 +4387,13 @@ function mvpIndexFromKeys(keys, byKey){
     a.idx = (a.n*raw + MVP_K)/(a.n + MVP_K);       // 1.00 = squad average
     a.idxL = (a.n*rawL + MVP_K)/(a.n + MVP_K);     // same, with losses counted at half
     a.batPM = a.bat/a.n; a.bowlPM = a.bowl/a.n;
+    a.base = mL; a.pts = a.idxL*mL;                 // points per match (wins full, losses half), shrunk
   });
   return arr.sort((x,y)=>y.idxL - x.idxL);
 }
-function mvpTier(idx){ return idx >= 1.5 ? 1 : idx >= 0.9 ? 2 : idx >= 0.5 ? 3 : 4; }
-// Returns players sorted by index. Qualified players (>= MVP_MIN matches) get .rank and, with enough matches, a likely rank range.
+function mvpTierName(idx){ return idx >= 1.5 ? 'Core' : idx >= 0.9 ? 'Strong' : idx >= 0.5 ? 'Contributing' : 'Developing'; }
+function mvpKeyDate(k){ return k.split('|')[0]; }
+// Returns players sorted by MVP index. Qualified players (>= MVP_MIN matches) get .rank, a likely rank range and a trend.
 function computeMVPIndex(matchList, includeInactive){
   if(includeInactive === undefined) includeInactive = true;
   const isVis = pid => { const p = players.find(x=>x.id === pid); return !!p && (includeInactive || p.active !== false); };
@@ -4409,6 +4413,29 @@ function computeMVPIndex(matchList, includeInactive){
     }
     qual.forEach(a=>{ const v = rk[a.pid].sort((x,y)=>x-y); if(v.length >= 30){ a.lo = v[Math.floor(0.1*(v.length-1))]; a.hi = v[Math.floor(0.9*(v.length-1))]; } });
   }
+  // Trend: the last 8 matches in scope against everything before them. Raw points per match (wins full, losses half),
+  // each window put on the same scale by its own squad average, and flagged only when the change is clearly bigger than normal match-to-match swing.
+  const sorted = keys.slice().sort((a,b)=>mvpKeyDate(a).localeCompare(mvpKeyDate(b)));
+  if(sorted.length >= 18){
+    const winStats = ks => {
+      const v = {};
+      ks.forEach(k=>(byKey[k]||[]).forEach(r=>{ (v[r.pid] = v[r.pid] || []).push(r.isWin ? r.credit : 0.5*r.credit); }));
+      const S = {}; let sum = 0, cnt = 0;
+      Object.keys(v).forEach(pid=>{ const x = v[pid], n = x.length, m = x.reduce((s,y)=>s+y,0)/n; const va = n > 1 ? x.reduce((s,y)=>s+(y-m)*(y-m),0)/(n-1) : 0; S[pid] = { n, m, va }; if(n >= 3){ sum += m; cnt++; } });
+      return { S, base: cnt ? sum/cnt : 1 };
+    };
+    const E = winStats(sorted.slice(0, -8)), Rw = winStats(sorted.slice(-8));
+    const scale = Rw.base/E.base;
+    arr.forEach(a=>{
+      const x = E.S[a.pid], y = Rw.S[a.pid];
+      if(x && y && x.n >= 4 && y.n >= 3){
+        const earlier = x.m*scale, d = y.m - earlier;
+        const se = Math.sqrt(y.va/y.n + (x.va/x.n)*scale*scale) || 1;
+        const z = d/se;
+        a.trend = { d, z, label: z >= 1.5 ? 'up' : z >= 0.75 ? 'lean-up' : z <= -1.5 ? 'down' : z <= -0.75 ? 'lean-down' : 'steady', earlier, recent: y.m, nRecent: y.n };
+      }
+    });
+  }
   return arr;
 }
 function mvpVisible(matchList, includeInactive){ return computeMVPIndex(matchList, !!includeInactive); }
@@ -4421,21 +4448,10 @@ function mvpHighlights(matchList, includeInactive){
   const allr = both.length ? top(both, a=>a.batPM + a.bowlPM) : null;
   const winners = list.filter(a=>a.wins >= 5);
   const bw = winners.length ? top(winners, a=>a.win/a.wins) : null;
-  // Most improved: MVP index in the first half of the scoped matches vs the second half
+  // Most improved: the biggest positive trend (last 8 matches vs earlier), relative to teammates
   let imp = null, impDetail = '';
-  const { rows } = computeMatchImpactRows();
-  const byKey = {}; rows.forEach(r=>{ (byKey[r.key] = byKey[r.key] || []).push(r); });
-  const ms = (matchList||[]).slice().sort((a,b)=>a.date.localeCompare(b.date)).filter(m=>byKey[miMatchKey(m)]);
-  if(ms.length >= 12){
-    const mid = Math.floor(ms.length/2);
-    const h1 = mvpIndexFromKeys(ms.slice(0,mid).map(miMatchKey), byKey), h2 = mvpIndexFromKeys(ms.slice(mid).map(miMatchKey), byKey);
-    let best = null;
-    list.forEach(a=>{
-      const x = h1.find(r=>r.pid === a.pid), y = h2.find(r=>r.pid === a.pid);
-      if(x && y && x.n >= 4 && y.n >= 4){ const d = y.idxL - x.idxL; if(!best || d > best.d) best = { a, d, x, y }; }
-    });
-    if(best && best.d > 0){ imp = best.a; impDetail = `MVP index rose from ${best.x.idxL.toFixed(2)} to ${best.y.idxL.toFixed(2)} (1st half of this scope vs 2nd)`; }
-  }
+  list.forEach(a=>{ if(a.trend && (a.trend.label === 'up' || a.trend.label === 'lean-up') && (!imp || a.trend.z > imp.trend.z)) imp = a; });
+  if(imp) impDetail = `${imp.trend.recent.toFixed(1)} points per match in the last 8 matches vs ${imp.trend.earlier.toFixed(1)} before (adjusted for how the team did)${imp.trend.label === 'up' ? '' : ' — leaning, not conclusive'}`;
   return {
     bat: card(bat, bat && `${bat.batPM.toFixed(1)} batting points per match`),
     bowl: card(bowl, bowl && `${bowl.bowlPM.toFixed(1)} bowling points per match`),
@@ -4449,17 +4465,60 @@ function renderMVPIndexTable(matchList, includeInactive){
   const el = document.getElementById('mvpTopTable'); if(!el) return;
   const all = mvpVisible(matchList, includeInactive);
   const shown = mvpShowAll ? all : all.filter(a=>a.n >= MVP_MIN);
-  let h = '<table><tr><th>#</th><th>Player</th><th>Matches (wins)</th><th>MVP index</th><th>Likely rank</th><th>Tier</th><th>Batting part</th><th>Bowling part</th><th>Winning-only index</th></tr>';
+  const base = all.length ? all[0].base : 0;
+  const trendTxt = t => { if(!t) return '<span style="color:var(--muted)">—</span>';
+    const tip = `Recent ${t.recent.toFixed(1)} vs earlier ${t.earlier.toFixed(1)} points per match (earlier put on the same scale as the recent matches)`;
+    return t.label === 'up' ? `<span style="color:var(--win);font-weight:700" title="${tip}">▲ Improving</span>`
+      : t.label === 'lean-up' ? `<span style="color:var(--win)" title="${tip}">↗ Leaning up</span>`
+      : t.label === 'down' ? `<span style="color:var(--loss);font-weight:700" title="${tip}">▼ Slipping</span>`
+      : t.label === 'lean-down' ? `<span style="color:var(--loss)" title="${tip}">↘ Leaning down</span>`
+      : `<span style="color:var(--muted)" title="${tip}">● Steady</span>`; };
+  const certTxt = a => { if(!a.lo) return '<span style="color:var(--muted)">—</span>'; const w = a.hi - a.lo; const t = w <= 2 ? 'Firm' : w <= 5 ? 'Likely' : 'Uncertain'; return `<span title="Lands between #${a.lo} and #${a.hi} in 80% of re-runs">${t}</span>`; };
+  let h = `<div class="sub" style="margin-bottom:10px">Squad average: <strong>${base.toFixed(1)} points per match</strong>. Each match is worth 100 points shared between the players who produced the result; wins count in full and losses at half.</div>`;
+  h += '<table><tr><th>#</th><th>Player</th><th>Matches (wins)</th><th>MVP points / match</th><th>Tier</th><th>Rank certainty</th><th>Trend</th><th>Batting</th><th>Bowling</th></tr>';
   shown.forEach(a=>{
     const prov = a.n < 10;
-    const range = a.lo ? (a.lo === a.hi ? `${a.lo}` : `${a.lo}–${a.hi}`) : '—';
     h += `<tr><td>${a.rank || '—'}</td><td class="name" style="cursor:pointer;color:var(--pitch);text-decoration:underline" onclick="jumpToProfile('${a.pid}')">${playerName(a.pid)}</td>`
-       + `<td style="${prov?'color:var(--loss)':''}">${a.n} (${a.wins})${prov?' ⚠':''}</td><td style="font-weight:700">${a.idxL.toFixed(2)}</td><td>${range}</td><td>${mvpTier(a.idxL)}</td>`
-       + `<td>${a.batPM.toFixed(1)}</td><td>${a.bowlPM.toFixed(1)}</td><td style="color:var(--muted)">${a.idx.toFixed(2)}</td></tr>`;
+       + `<td style="${prov?'color:var(--loss)':''}">${a.n} (${a.wins})${prov?' ⚠':''}</td><td style="font-weight:700">${a.pts.toFixed(1)}</td><td>${mvpTierName(a.idxL)}</td><td>${certTxt(a)}</td><td>${trendTxt(a.trend)}</td>`
+       + `<td>${a.batPM.toFixed(1)}</td><td>${a.bowlPM.toFixed(1)}</td></tr>`;
   });
-  h += '</table><div class="sub" style="margin-top:10px;margin-bottom:0">1.00 = the squad average. Tier 1 = 1.5 or more (well above average), Tier 2 = 0.9–1.5, Tier 3 = 0.5–0.9, Tier 4 = under 0.5. "Likely rank" is the range the player lands in for 80% of re-runs of the season on a random mix of the same matches — treat players whose ranges overlap as level. ⚠ = fewer than 10 matches, so provisional (the score is already pulled toward the squad average). Players with under ' + MVP_MIN + ' matches are listed under "Show All Players".</div>';
+  h += `</table><div class="sub" style="margin-top:10px;margin-bottom:0"><strong>Tiers</strong> (compared with the squad average): Core = 1.5&times; or more, Strong = 0.9&ndash;1.5&times;, Contributing = 0.5&ndash;0.9&times;, Developing = under 0.5&times;. <strong>Rank certainty</strong>: Firm = the rank barely moves when the season is re-run on a random mix of the same matches; Uncertain = it could easily be several places higher or lower (hover for the range). <strong>Trend</strong> compares the last 8 matches with everything before them, relative to teammates. Improving or Slipping needs a clear change; Leaning means the direction is visible but could still be chance (about 8 matches is a small window); hover for the points. Batting and Bowling show points per match earned in wins. ⚠ = fewer than 10 matches, so provisional (already pulled toward the squad average). Players under ${MVP_MIN} matches are under "Show All Players".</div>`;
   el.innerHTML = h;
   const btn = document.getElementById('mvpExpandBtn'); if(btn) btn.textContent = mvpShowAll ? 'Show Qualified Players Only' : `Show All Players (${all.length})`;
+  renderMVPProgress(matchList, includeInactive);
+}
+function renderMVPProgress(matchList, includeInactive){
+  const el = document.getElementById('mvpProgress'); if(!el) return;
+  const { rows } = computeMatchImpactRows();
+  const ms = (matchList||[]);
+  const seasonOf = {}; ms.forEach(m=>{ seasonOf[miMatchKey(m)] = getSeasonLabel(m); });
+  const first = {}; ms.forEach(m=>{ const s = getSeasonLabel(m); if(!(s in first) || m.date < first[s]) first[s] = m.date; });
+  let seasons = Object.keys(first).sort((a,b)=>first[a].localeCompare(first[b]));
+  const list = mvpVisible(matchList, includeInactive).filter(a=>a.n >= MVP_MIN);
+  if(seasons.length < 2 || !list.length){ el.innerHTML = '<div class="empty">Needs at least two seasons of matches in scope to show progression.</div>'; return; }
+  const cell = {}; // pid -> season -> {n, pts}
+  rows.forEach(r=>{ const s = seasonOf[r.key]; if(!s) return; const c = ((cell[r.pid] = cell[r.pid] || {})[s] = cell[r.pid][s] || { n:0, pts:0 });
+    c.n++; c.pts += r.isWin ? r.credit : 0.5*r.credit; });
+  const seasonsAll = seasons; seasons = seasonsAll.filter(s=>list.some(a=>cell[a.pid] && cell[a.pid][s] && cell[a.pid][s].n >= 3));
+  let h = '<div class="sub" style="margin-bottom:10px">Average MVP points per match in each season (wins in full, losses at half). Seasons with fewer than 3 matches for a player are left blank; these are raw season averages, not pulled toward the squad average, so short seasons swing.</div><div style="overflow-x:auto"><table><tr><th>Player</th>' + seasons.map(s=>`<th>${s}</th>`).join('') + '<th>Last season vs the one before</th></tr>';
+  list.forEach(a=>{
+    const vals = seasons.map(s=>{ const c = cell[a.pid] && cell[a.pid][s]; return c && c.n >= 3 ? { v:c.pts/c.n, n:c.n } : null; });
+    const have = vals.map((v,i)=>v?i:-1).filter(i=>i>=0);
+    let chg = '<span style="color:var(--muted)">—</span>';
+    if(have.length >= 2){ const d = vals[have[have.length-1]].v - vals[have[have.length-2]].v; chg = Math.abs(d) < 0.5 ? '<span style="color:var(--muted)">● flat</span>' : d > 0 ? `<span style="color:var(--win);font-weight:700">▲ +${d.toFixed(1)}</span>` : `<span style="color:var(--loss);font-weight:700">▼ ${d.toFixed(1)}</span>`; }
+    h += `<tr><td class="name" style="cursor:pointer;color:var(--pitch);text-decoration:underline" onclick="jumpToProfile('${a.pid}')">${playerName(a.pid)}</td>` + vals.map(v=>`<td>${v ? v.v.toFixed(1)+'<span style="color:var(--muted);font-size:11px"> ('+v.n+')</span>' : '<span style="color:var(--muted)">—</span>'}</td>`).join('') + `<td>${chg}</td></tr>`;
+  });
+  el.innerHTML = h + '</table></div>';
+}
+// Small bar chart of a player's last matches: points produced (wins green, losses grey), plus a plain-words form line.
+function mvpFormSvg(pid, matchList){
+  const { rows } = computeMatchImpactRows();
+  const keys = new Set((matchList||[]).map(miMatchKey));
+  const mine = rows.filter(r=>r.pid === pid && keys.has(r.key)).sort((a,b)=>a.date.localeCompare(b.date)).slice(-12);
+  if(mine.length < 3) return '';
+  const mx = Math.max(10, ...mine.map(r=>r.credit)), w = 18, g = 4, H = 60;
+  const bars = mine.map((r,i)=>{ const h = Math.max(1, r.credit/mx*H); return `<rect x="${i*(w+g)}" y="${H-h}" width="${w}" height="${h}" rx="2" fill="${r.isWin?'#2e7d4f':'#9aa5a0'}"><title>${r.date} vs ${r.opp} (${r.result||'?'}): ${r.credit.toFixed(1)} points</title></rect>`; }).join('');
+  return `<div style="margin-top:12px"><div class="sub" style="margin-bottom:6px">Last ${mine.length} matches played: points produced (green = win, grey = not a win). Hover a bar for the match.</div><svg width="${mine.length*(w+g)}" height="${H}" role="img" aria-label="Recent form">${bars}</svg></div>`;
 }
 function renderMVPWinner(matchList, includeInactive, el){
   const q = mvpVisible(matchList, includeInactive).filter(a=>a.n >= MVP_MIN);
@@ -4467,9 +4526,9 @@ function renderMVPWinner(matchList, includeInactive, el){
   const top = q[0];
   const tied = q.filter(a=>top.idxL - a.idxL < 0.3);
   const name = pid => playerName(pid);
-  let h = `<div class="stat-card" style="border-left-color:var(--amber)"><div class="num" style="font-size:22px;cursor:pointer" onclick="jumpToProfile('${top.pid}')">${name(top.pid)}</div><div class="lbl">MVP — index ${top.idxL.toFixed(2)} (squad average = 1.00)</div></div>
+  let h = `<div class="stat-card" style="border-left-color:var(--amber)"><div class="num" style="font-size:22px;cursor:pointer" onclick="jumpToProfile('${top.pid}')">${name(top.pid)}</div><div class="lbl">MVP — ${top.pts.toFixed(1)} points per match (squad average ${top.base.toFixed(1)})</div></div>
     <div class="sub" style="margin-top:12px">Produced ${top.batPM.toFixed(1)} batting and ${top.bowlPM.toFixed(1)} bowling points per match in wins, across ${top.n} matches (${top.wins} wins); matches we lost count at half value. Fielding is ranked separately below.</div>`;
-  if(tied.length > 1) h += `<div class="sub" style="margin-top:10px;color:var(--amber)">Too close to separate: ${tied.map(a=>name(a.pid)+' ('+a.idxL.toFixed(2)+')').join(', ')} are within 0.3 of each other. Treat them as level.</div>`;
+  if(tied.length > 1) h += `<div class="sub" style="margin-top:10px;color:var(--amber)">Too close to separate: ${tied.map(a=>name(a.pid)+' ('+a.pts.toFixed(1)+')').join(', ')} are too close to separate. Treat them as level.</div>`;
   el.innerHTML = h;
 }
 
