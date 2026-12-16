@@ -566,6 +566,7 @@
             <div class="field"><label>To Date</label><input type="date" id="analysisToDate" onchange="renderAnalysisTables()"></div>
           </div>
           <label style="display:flex;align-items:center;gap:6px;text-transform:none;font-size:13px;color:var(--ink);margin-top:12px"><input type="checkbox" id="analysisIncludeInactive" onchange="renderAnalysisTables()" style="width:auto">Include inactive players</label>
+          <div class="field" style="margin-top:12px;max-width:320px"><label>Pitch type</label><select id="analysisPitch" onchange="renderAnalysisTables()"><option value="">All pitches</option><option value="baseball">Baseball diamond (low-scoring)</option><option value="turf">Turf / Mat (high-scoring)</option><option value="unknown">Pitch type not set</option></select></div>
         </div>
         <div class="card"><h3>Batting</h3><div id="battingAnalysis"></div></div>
         <div class="card"><h3>Best Batting Position — Squad Overview</h3><div id="bestPositionAnalysis"></div></div>
@@ -3140,6 +3141,7 @@ function currentAnalysisMatches(){
   const toDate = document.getElementById('analysisToDate') ? document.getElementById('analysisToDate').value : '';
   if(fromDate) scoped = scoped.filter(m=>m.date >= fromDate);
   if(toDate) scoped = scoped.filter(m=>m.date <= toDate);
+  scoped = scoped.filter(anPitchOk);
   return scoped;
 }
 window.renderAnalysisTables = function(){
@@ -3315,23 +3317,72 @@ function renderBestPositionAnalysis(){
   el.innerHTML = collapsibleTableHtml('analysis-bestpos', rows, '<tr><th>Position</th><th>Player</th><th>Confidence</th><th>Inn. There</th><th>Raw Avg</th><th>Raw SR</th></tr>', rowHtml, 'renderBestPositionAnalysis', 10, true)
     + '<div class="sub" style="margin-top:10px;margin-bottom:0">Recommendations are blended with career form when position-specific innings are few (see a player\'s profile for the full explanation). Multiple players can share a position here — this shows where each individual has performed best, not a conflict-free lineup. Use Selection & Rotation → Suggest XI for an actual XI with no overlaps.</div>';
 }
+function anPitchOk(m){
+  const el = document.getElementById('analysisPitch'); const f = el ? el.value : '';
+  if(!f) return true;
+  const pt = m.pitchType || '';
+  return f === 'baseball' ? pt.startsWith('Baseball') : f === 'turf' ? pt.startsWith('Turf') : f === 'unknown' ? !pt : true;
+}
+window._anSort = window._anSort || { bat:'runs', bowl:'wkts' };
+window.setAnSort = function(which, v){ window._anSort[which] = v; if(which === 'bat') renderBattingAnalysis(); else renderBowlingAnalysis(); };
+// Pace vs team: runs scored divided by the runs an average team batter would have made off the same balls in the same matches (1.00 = team pace).
+function anBattingExtra(pid, matchList){
+  let expected = 0, runs = 0;
+  matchList.forEach(m=>{
+    const perfs = m.performances || [];
+    let tr = 0, tb = 0; perfs.forEach(q=>{ const b = q.batting; if(b && b.status && b.status !== 'dnb'){ tr += b.runs||0; tb += b.balls||0; } });
+    const me = perfs.find(q=>q.playerId === pid); const b = me && me.batting;
+    if(!b || !b.status || b.status === 'dnb' || tb <= 0) return;
+    expected += (b.balls||0) * tr/tb; runs += b.runs||0;
+  });
+  return { pace: expected > 0 ? runs/expected : null };
+}
+// Runs saved per over: how much better than the opposition's own scoring rate that day the bowler conceded.
+function anBowlingExtra(pid, matchList){
+  let saved = 0, overs = 0;
+  matchList.forEach(m=>{
+    const me = (m.performances||[]).find(q=>q.playerId === pid); const bw = me && me.bowling;
+    const th = miParseScore(m.theirScore);
+    if(!bw || !(bw.overs > 0) || !th || !(th.overs > 0)) return;
+    const pace = th.runs/(th.overs*6);
+    saved += miOversToBalls(bw.overs)*pace - (bw.runsConceded||0); overs += miOversToBalls(bw.overs)/6;
+  });
+  return { savedPerOver: overs > 0 ? saved/overs : null };
+}
+const anSignCell = (x, d) => x === null || x === undefined ? '<span style="color:var(--muted)">—</span>' : `<span style="color:${x > 0.05 ? 'var(--win)' : x < -0.05 ? 'var(--loss)' : 'inherit'}">${x > 0 ? '+' : ''}${x.toFixed(d)}</span>`;
 function renderBattingAnalysis(){
   const el = document.getElementById('battingAnalysis');
   const scopedMatches = currentAnalysisMatches();
-  const rows = analysisPlayerPool().map(p=>({p, s: battingStatsFor(p.id, scopedMatches)})).filter(r=>r.s.innings>0);
-  if(!rows.length){ el.innerHTML='<div class="empty">No batting data logged for this season.</div>'; return; }
-  rows.sort((a,b)=>b.s.runs-a.s.runs);
-  const rowHtml = r=>`<tr><td class="name" style="cursor:pointer;color:var(--pitch);text-decoration:underline" onclick="jumpToProfile('${r.p.id}')">${r.p.name}</td><td>${r.s.innings}</td><td>${r.s.runs}</td><td>${r.s.avg.toFixed(1)}</td><td>${r.s.sr.toFixed(1)}</td><td>${r.s.highest}</td><td>${r.s.fifties}</td><td>${r.s.boundaryPct.toFixed(0)}%</td></tr>`;
-  el.innerHTML = collapsibleTableHtml('analysis-batting', rows, '<tr><th>Player</th><th>Inn</th><th>Runs</th><th>Avg</th><th>SR</th><th>HS</th><th>50s</th><th>Boundary%</th></tr>', rowHtml, 'renderBattingAnalysis', 10, true);
+  let rows = analysisPlayerPool().map(p=>({p, s: battingStatsFor(p.id, scopedMatches), x: anBattingExtra(p.id, scopedMatches)})).filter(r=>r.s.innings>0);
+  if(!rows.length){ el.innerHTML='<div class="empty">No batting data logged for this selection.</div>'; return; }
+  const key = window._anSort.bat;
+  const rate = key === 'avg' || key === 'sr' || key === 'pace';
+  const MINI = 5;
+  let note = '';
+  if(rate){ const q = rows.filter(r=>r.s.innings >= MINI); if(q.length){ rows = q; note = ` Ranking by a rate, so players with fewer than ${MINI} innings are left out.`; } }
+  const val = { runs:r=>r.s.runs, avg:r=>r.s.avg, sr:r=>r.s.sr, pace:r=>r.x.pace === null ? -1 : r.x.pace, innings:r=>r.s.innings }[key] || (r=>r.s.runs);
+  rows.sort((a,b)=>val(b)-val(a));
+  const sel = `<div style="margin-bottom:10px"><label>Sort by</label><select onchange="setAnSort('bat',this.value)">${[['runs','Runs'],['avg','Average'],['sr','Strike rate'],['pace','Pace vs team'],['innings','Innings']].map(o=>`<option value="${o[0]}" ${key===o[0]?'selected':''}>${o[1]}</option>`).join('')}</select></div>`;
+  const rowHtml = r=>`<tr><td class="name" style="cursor:pointer;color:var(--pitch);text-decoration:underline" onclick="jumpToProfile('${r.p.id}')">${r.p.name}</td><td>${r.s.innings}</td><td>${r.s.innings - r.s.dismissals}</td><td>${r.s.runs}</td><td>${r.s.balls}</td><td>${r.s.avg.toFixed(1)}</td><td>${r.s.sr.toFixed(1)}</td><td>${r.x.pace === null ? '—' : r.x.pace.toFixed(2)}</td><td>${r.s.highest}</td><td>${r.s.fifties}</td><td>${r.s.boundaryPct.toFixed(0)}%</td></tr>`;
+  el.innerHTML = sel + collapsibleTableHtml('analysis-batting', rows, '<tr><th>Player</th><th>Inn</th><th>NO</th><th>Runs</th><th>Balls</th><th>Avg</th><th>SR</th><th>Pace vs team</th><th>HS</th><th>50s</th><th>Boundary%</th></tr>', rowHtml, 'renderBattingAnalysis', 10, true)
+    + `<div class="sub" style="margin-top:10px;margin-bottom:0">NO = not outs (Avg equals total runs if never out). <strong>Pace vs team</strong> = runs scored divided by what an average batter on the team made off the same balls in the same matches (1.00 = team pace, above 1 = scored faster than the team). It lets baseball-diamond and turf innings be compared fairly.${note}</div>`;
 }
 function renderBowlingAnalysis(){
   const el = document.getElementById('bowlingAnalysis');
   const scopedMatches = currentAnalysisMatches();
-  const rows = analysisPlayerPool().map(p=>({p, s: bowlingStatsFor(p.id, scopedMatches)})).filter(r=>r.s.innings>0);
-  if(!rows.length){ el.innerHTML='<div class="empty">No bowling data logged for this season.</div>'; return; }
-  rows.sort((a,b)=>b.s.wkts-a.s.wkts);
-  const rowHtml = r=>`<tr><td class="name" style="cursor:pointer;color:var(--pitch);text-decoration:underline" onclick="jumpToProfile('${r.p.id}')">${r.p.name}</td><td>${r.s.innings}</td><td>${r.s.overs.toFixed(1)}</td><td>${r.s.wkts}</td><td>${r.s.econ.toFixed(2)}</td><td>${r.s.avg>0?r.s.avg.toFixed(1):'—'}</td><td>${r.s.maidens}</td></tr>`;
-  el.innerHTML = collapsibleTableHtml('analysis-bowling', rows, '<tr><th>Player</th><th>Inn</th><th>Overs</th><th>Wkts</th><th>Econ</th><th>Avg</th><th>Maidens</th></tr>', rowHtml, 'renderBowlingAnalysis', 10, true);
+  let rows = analysisPlayerPool().map(p=>({p, s: bowlingStatsFor(p.id, scopedMatches), x: anBowlingExtra(p.id, scopedMatches)})).filter(r=>r.s.innings>0);
+  if(!rows.length){ el.innerHTML='<div class="empty">No bowling data logged for this selection.</div>'; return; }
+  const key = window._anSort.bowl;
+  const rate = key === 'econ' || key === 'saved';
+  const MINS = 5;
+  let note = '';
+  if(rate){ const q = rows.filter(r=>r.s.innings >= MINS); if(q.length){ rows = q; note = ` Ranking by a rate, so bowlers with fewer than ${MINS} spells are left out.`; } }
+  const val = { wkts:r=>r.s.wkts, econ:r=>-r.s.econ, saved:r=>r.x.savedPerOver === null ? -99 : r.x.savedPerOver, overs:r=>r.s.overs }[key] || (r=>r.s.wkts);
+  rows.sort((a,b)=>val(b)-val(a));
+  const sel = `<div style="margin-bottom:10px"><label>Sort by</label><select onchange="setAnSort('bowl',this.value)">${[['wkts','Wickets'],['econ','Economy (lowest first)'],['saved','Runs saved per over'],['overs','Overs bowled']].map(o=>`<option value="${o[0]}" ${key===o[0]?'selected':''}>${o[1]}</option>`).join('')}</select></div>`;
+  const rowHtml = r=>`<tr><td class="name" style="cursor:pointer;color:var(--pitch);text-decoration:underline" onclick="jumpToProfile('${r.p.id}')">${r.p.name}</td><td>${r.s.innings}</td><td>${r.s.overs.toFixed(1)}</td><td>${r.s.wkts}</td><td>${(r.s.wkts/r.s.innings).toFixed(2)}</td><td>${r.s.econ.toFixed(2)}</td><td>${anSignCell(r.x.savedPerOver, 2)}</td><td>${r.s.avg>0?r.s.avg.toFixed(1):'—'}</td><td>${r.s.maidens}</td></tr>`;
+  el.innerHTML = sel + collapsibleTableHtml('analysis-bowling', rows, '<tr><th>Player</th><th>Inn</th><th>Overs</th><th>Wkts</th><th>Wkts / inn</th><th>Econ</th><th>Saved / over</th><th>Avg</th><th>Maidens</th></tr>', rowHtml, 'renderBowlingAnalysis', 10, true)
+    + `<div class="sub" style="margin-top:10px;margin-bottom:0"><strong>Saved / over</strong> = runs per over conceded below (+) or above (&minus;) the opposition's own scoring rate in that match. Positive means the bowler held them under what they scored overall that day. It lets low-scoring baseball matches and high-scoring turf matches be compared fairly.${note}</div>`;
 }
 function renderFieldingAnalysis(){
   const el = document.getElementById('fieldingAnalysis');
