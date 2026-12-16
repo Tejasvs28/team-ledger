@@ -26,6 +26,8 @@
   .flip{background:#0f2a1c;border:1px solid #2d6a4f;border-radius:4px;padding:8px 14px;text-align:center;min-width:64px;}
   .flip .num{font-family:'JetBrains Mono',monospace;font-size:22px;font-weight:700;color:var(--amber);}
   .flip .lbl{font-size:9px;letter-spacing:0.12em;color:#b9c9bf;text-transform:uppercase;margin-top:2px;}
+  .flip-title{font-size:10px;letter-spacing:0.12em;color:#b9c9bf;text-transform:uppercase;max-width:150px;line-height:1.35;text-align:right;}
+  @media (max-width:640px){ .flip-stats{flex-wrap:wrap;gap:6px;} .flip-title{flex-basis:100%;max-width:none;text-align:left;} .flip{min-width:0;padding:6px 10px;} .flip .num{font-size:18px;} }
   .layout{display:flex;min-height:calc(100vh - 120px);}
   nav{width:190px;background:var(--pitch);flex-shrink:0;padding:18px 0;}
   nav button{
@@ -141,6 +143,7 @@
       <div class="card"><h3>Top Run Scorers</h3><div id="dashTopBat"></div></div>
       <div class="card"><h3>Top Wicket Takers</h3><div id="dashTopBowl"></div></div>
       <div class="card"><h3>Recent Matches</h3><div id="dashRecent"></div></div>
+        <div class="card"><h3>Team History (all-time)</h3><div id="dashHistory"></div></div>
     </div>
 
     <div class="tab" id="tab-matches">
@@ -264,7 +267,7 @@
     <!-- MATCH IMPACT -->
     <div class="tab" id="tab-impact">
       <h2>Match Impact</h2>
-      <div class="sub">Who made a difference <em>in each game</em>, judged against that day's conditions — separate from the season-long MVP score. Batting and bowling only; fielding has its own leaderboard on the MVP tab.</div>
+      <div class="sub">Who helped <em>win</em> each game. A win is shared out as 100 points between the players who produced it, half for batting and half for bowling. Losses score 0 here. Fielding has its own leaderboard on the MVP tab.</div>
       <div class="card">
         <label>Seasons (select one or more — none selected shows every season)</label>
         <div class="checklist" id="miSeasonChecklist"></div>
@@ -281,23 +284,21 @@
       </div>
       <div class="card">
         <h3>How This Is Calculated</h3>
-        <div class="sub" style="margin-bottom:0">
-          <strong>Conditions come from the match itself.</strong> Both innings of that game set the par: how many runs per ball and wickets per ball an average batter or bowler faced <em>that day</em>, with the player's own balls removed so nobody is compared against themselves. No pitch-type lookup is used.<br><br>
-          <strong>Batting impact</strong> = runs scored minus the runs an average batter would have made from the same balls, minus the cost of getting out (a wicket is worth 3.5 runs) compared with how often batters get out in that match. A slow 14 off 42 therefore does not score high just because the match was low-scoring, and a short not-out cameo avoids the dismissal cost.<br><br>
-          <strong>Bowling impact</strong> has two parts that are added together, both in runs: <em>Economy</em> (runs saved against the other bowlers in that match) and <em>Wickets</em> (wickets above what an average bowler takes in the same balls, at 3.5 runs each).<br><br>
-          <strong>Scale:</strong> everything is divided by that match's par innings (&times;100) and centred so an average innings or spell = 0. Positive is better than the day's conditions suggest; most individual innings are slightly negative because a few big scores lift the average.<br><br>
-          <strong>Total Match Impact = Batting + Bowling.</strong> Averages are per match played, so a discipline a player didn't use that day counts as 0 and the columns always add up. Per-innings and per-spell averages are in the separate rankings.<br><br>
-          <strong>Win batting share</strong> is separate and not part of the Total: in wins, each batter's share of our team total, nudged up or down (0.5&times; to 1.25&times;) by their pace relative to the team in that match. No cut-off — a 10 in a total of 50 counts. Extras aren't credited to anyone.<br><br>
-          <strong>What this can't see:</strong> opposition scorecards, the order of wickets, dot balls or the state of a chase. Small samples (6 matches) are provisional. Matches without both team scores are skipped.
-        </div>
+          <div class="sub" style="margin-bottom:0">
+            <strong>Match Impact is a player's impact on winning the game.</strong> Each win is worth 100 points, shared between the players who produced it: half for batting, half for bowling. Matches we lost score 0 in the main column (the "In losses" column shows what players produced anyway, for information only).<br><br>
+            <strong>Batting part</strong> = half from your own runs (your share of our total, nudged up or down 0.5&times; to 1.25&times; by your pace compared with the team's in that match) + half from partnerships (half of each stand's share of our total goes to each batter in it). No cut-off: a 10 in a total of 50 counts. If you came in at a quiet time and a partner scored fast with you, you share that.<br><br>
+            <strong>Bowling part</strong> = half from your share of the opposition's wickets + half from your share of the runs saved, measured against the opposition's own scoring pace in that match (only bowlers who beat that pace share this half).<br><br>
+            <strong>Match Impact / match</strong> = the average of these points over every match the player took part in (losses count as 0). Per win played shows the same thing counting only wins. Top of a win counts the wins in which the player earned the most.<br><br>
+            <strong>What this can't see:</strong> run-outs and extras aren't credited to anyone, nor are dot balls or the state of a chase. Small samples (6 matches) are provisional. Matches without both team scores are skipped.
+          </div>
       </div>
       <div class="card">
-        <h3>Overall Match Impact (Batting + Bowling)</h3>
+        <h3>Match Impact (impact on winning)</h3>
         <div id="miOverall"></div>
         <button class="btn outline small" id="miExpandBtn" onclick="toggleMIExpand()" style="margin-top:10px">Show everyone</button>
       </div>
-      <div class="card"><h3>Batting Impact Ranking</h3><div id="miBatRank"></div></div>
-      <div class="card"><h3>Bowling Impact Ranking</h3><div id="miBowlRank"></div></div>
+      <div class="card"><h3>Batting Ranking (winning impact)</h3><div id="miBatRank"></div></div>
+      <div class="card"><h3>Bowling Ranking (winning impact)</h3><div id="miBowlRank"></div></div>
       <div class="card">
         <h3>Match by Match</h3>
         <div class="field" style="max-width:420px"><label>Match</label><select id="miMatchSelect" onchange="renderMatchImpactMatchTable()"></select></div>
@@ -477,7 +478,7 @@ function renderDashSeasonSelect(){
   const sameList = currentOptionValues.length === desiredValues.length && currentOptionValues.every((v,i)=>v===desiredValues[i]);
   if(sameList) return;
   const current = sel.value;
-  sel.innerHTML = seasons.map(s=>`<option value="${s}">${s}</option>`).join('') + `<option value="ALL">All Seasons (career)</option>`;
+  sel.innerHTML = seasons.map(s=>`<option value="${s}">${s}</option>`).join('') + `<option value="ALL">All-Time (every season)</option>`;
   if(current && desiredValues.includes(current)){
     sel.value = current;
   } else if(seasons.length){
@@ -492,22 +493,34 @@ function renderDashboard(){
   const seasonVal = sel ? sel.value : 'ALL';
   const scopedMatches = (seasonVal && seasonVal!=='ALL') ? matches.filter(m=>getSeasonLabel(m)===seasonVal) : matches;
 
-  const overallWins = matches.filter(m=>m.result==='Win').length;
-  const overallLosses = matches.filter(m=>m.result==='Loss').length;
   const squadCount = activePlayers().length;
+  const dsPlayed = scopedMatches.length;
+  const dsWins = scopedMatches.filter(m=>m.result==='Win').length;
+  const dsLosses = scopedMatches.filter(m=>m.result==='Loss').length;
+  const dsRate = dsPlayed ? (dsWins/dsPlayed*100) : null;
+  const dsLabel = (seasonVal && seasonVal!=='ALL') ? seasonVal : 'All-time team record';
+  // Header follows the Season selector (it is shown on every tab, so it always matches the dashboard's scope).
   document.getElementById('headerStats').innerHTML = `
-    <div class="flip"><div class="num">${matches.length}</div><div class="lbl">Played</div></div>
-    <div class="flip"><div class="num">${overallWins}</div><div class="lbl">Won</div></div>
-    <div class="flip"><div class="num">${overallLosses}</div><div class="lbl">Lost</div></div>
-    <div class="flip"><div class="num">${squadCount}</div><div class="lbl">Active Squad</div></div>`;
+    <div class="flip-title">${dsLabel}</div>
+    <div class="flip"><div class="num">${dsPlayed}</div><div class="lbl">Played</div></div>
+    <div class="flip"><div class="num">${dsWins}</div><div class="lbl">Won</div></div>
+    <div class="flip"><div class="num">${dsLosses}</div><div class="lbl">Lost</div></div>
+    <div class="flip"><div class="num">${dsRate===null?'&mdash;':dsRate.toFixed(1)+'%'}</div><div class="lbl">Win Rate</div></div>`;
 
-  const wins = scopedMatches.filter(m=>m.result==='Win').length;
-  const losses = scopedMatches.filter(m=>m.result==='Loss').length;
-  const ties = scopedMatches.filter(m=>m.result==='Tie'||m.result==='No Result').length;
+  let dsRuns = 0, dsWkts = 0;
+  scopedMatches.forEach(m=>{
+    const a = /(\d+)\/(\d+)/.exec(m.ourScore||''), b = /(\d+)\/(\d+)/.exec(m.theirScore||'');
+    if(a) dsRuns += +a[1];          // our team total
+    if(b) dsWkts += +b[2];          // their wickets fallen = wickets we took (includes run-outs)
+  });
+  const formMatches = scopedMatches.slice().sort((a,b)=>a.date.localeCompare(b.date)).slice(-5);
+  const formHtml = formMatches.length ? formMatches.map(m=>`<span class="pill ${m.result==='Win'?'win':(m.result==='Loss'?'loss':'tie')}" style="padding:2px 5px" title="${m.date} vs ${m.opposition}">${m.result==='Win'?'W':(m.result==='Loss'?'L':'T')}</span>`).join('') : '&mdash;';
   document.getElementById('dashCards').innerHTML = `
-    <div class="stat-card"><div class="num">${scopedMatches.length}</div><div class="lbl">Matches Played${seasonVal!=='ALL'?' ('+seasonVal+')':''}</div></div>
-    <div class="stat-card"><div class="num">${wins}-${losses}${ties?('-'+ties):''}</div><div class="lbl">Win-Loss Record${seasonVal!=='ALL'?' ('+seasonVal+')':''}</div></div>
+    <div class="stat-card"><div class="num">${dsRuns}</div><div class="lbl">Runs Scored (team totals)</div></div>
+    <div class="stat-card"><div class="num">${dsWkts}</div><div class="lbl">Wickets Taken</div></div>
+    <div class="stat-card"><div class="num" style="font-size:20px;display:flex;gap:3px;flex-wrap:nowrap">${formHtml}</div><div class="lbl">Recent Form (last 5, latest on right)</div></div>
     <div class="stat-card"><div class="num">${squadCount}</div><div class="lbl">Active Squad Size</div></div>`;
+
   const bat = players.map(p=>({p, s:battingStatsFor(p.id, scopedMatches)})).filter(r=>r.s.innings>0).sort((a,b)=>b.s.runs-a.s.runs).slice(0,5);
   document.getElementById('dashTopBat').innerHTML = bat.length ? ('<table><tr><th>Player</th><th>Runs</th><th>Avg</th><th>SR</th></tr>'+
     bat.map(r=>`<tr><td class="name">${r.p.name}</td><td>${r.s.runs}</td><td>${r.s.avg.toFixed(1)}</td><td>${r.s.sr.toFixed(1)}</td></tr>`).join('')+'</table>')
@@ -520,6 +533,19 @@ function renderDashboard(){
   document.getElementById('dashRecent').innerHTML = recent.length ? ('<table><tr><th>Date</th><th>Opposition</th><th>Result</th><th>Score</th></tr>'+
     recent.map(m=>`<tr><td>${m.date}</td><td class="name">${m.opposition}</td><td><span class="pill ${m.result==='Win'?'win':(m.result==='Loss'?'loss':'tie')}">${m.result}</span></td><td>${m.ourScore} vs ${m.theirScore}</td></tr>`).join('')+'</table>')
     : '<div class="empty">No matches logged yet in this season.</div>';
+  const histEl = document.getElementById('dashHistory');
+  if(histEl){
+    const rate = (w,p)=> p ? (w/p*100).toFixed(1)+'%' : '—';
+    let hh = '<table><tr><th>Season</th><th>Played</th><th>Won</th><th>Lost</th><th>Win Rate</th></tr>';
+    getDistinctSeasons().forEach(s=>{
+      const ms = matches.filter(m=>getSeasonLabel(m)===s);
+      const w = ms.filter(m=>m.result==='Win').length, l = ms.filter(m=>m.result==='Loss').length;
+      hh += `<tr><td class="name">${s}</td><td>${ms.length}</td><td>${w}</td><td>${l}</td><td>${rate(w,ms.length)}</td></tr>`;
+    });
+    const aw = matches.filter(m=>m.result==='Win').length, al = matches.filter(m=>m.result==='Loss').length;
+    hh += `<tr style="font-weight:700"><td class="name">All-time</td><td>${matches.length}</td><td>${aw}</td><td>${al}</td><td>${rate(aw,matches.length)}</td></tr></table>`;
+    histEl.innerHTML = hh;
+  }
 }
 
 /* ---------------- MATCH LOG ---------------- */
@@ -1769,11 +1795,14 @@ window.askTeamBot = async function(){
   log.scrollTop = log.scrollHeight;
 };
 
-/* ---------------- MATCH IMPACT ---------------- */
-/* Per-match Batting / Bowling impact, measured against that day's conditions. Fielding is NOT part of this
-   (see the Fielding Rankings on the MVP tab). All values are in "% of a par innings" points: an average
-   innings or spell = 0, positive = better than the day's conditions suggest. */
-const MI_WICKET_VALUE = 3.5; // runs a wicket is worth (empirical: ~3.4 runs lost per extra wicket at equal overs)
+/* ---------------- MATCH IMPACT (= impact on winning the game) ---------------- */
+/* A player's Match Impact is the share of a WIN they produced, split 50/50 into batting and bowling.
+   Wins score; losses score 0 in the main column and are shown separately. Fielding is NOT part of this
+   (see the Fielding Rankings on the MVP tab). One whole team win = 100 points shared between the players.
+   Batting credit = 50% own runs (share of our total, nudged by pace vs the team) + 50% partnership credit
+   (half of each stand's share of our total goes to each batter in it).
+   Bowling credit = 50% share of the opposition's wickets + 50% share of the runs saved against the
+   opposition's own scoring pace (only bowlers who saved runs share this half). */
 function miParseScore(s){
   const mm = /(\d+)\/(\d+)\s*\((\d+)(?:\.(\d))?\)/.exec(s || '');
   if(!mm) return null;
@@ -1782,63 +1811,57 @@ function miParseScore(s){
 function miOversToBalls(o){ const w = Math.floor(o + 1e-9); return w*6 + Math.round((o - w)*10); }
 function miMatchKey(m){ return m.date + '|' + m.opposition; }
 
-// Computed over ALL matches so an innings/spell has the same value whatever season filter is applied.
+// Computed over ALL matches so a performance has the same value whatever season filter is applied.
 function computeMatchImpactRows(){
-  let tb = 0, tt = 0;
-  matches.forEach(m=>{
-    const a = miParseScore(m.ourScore); if(!a) return;
-    (m.performances||[]).forEach(p=>{ const b = p.batting; if(b && b.status && b.status !== 'dnb') tb += (b.runs||0); });
-    tt += a.runs;
-  });
-  const BATSHARE = tt ? tb/tt : 0.888; // batters' share of team runs (the rest is extras)
-  const V = MI_WICKET_VALUE;
   const rows = [];
   let skipped = 0;
   matches.forEach(m=>{
     const a = miParseScore(m.ourScore), b = miParseScore(m.theirScore);
     if(!a || !b){ skipped++; return; }
-    const R = a.runs + b.runs, B = (a.overs + b.overs)*6, W = a.wkts + b.wkts, par = R/2;
+    const isWin = m.result === 'Win';
     const perfRows = [];
     (m.performances||[]).forEach(p=>{
       let runs=0, balls=0, out=0, bo=0, rc=0, wk=0, bats=false, bowls=false;
       const bt = p.batting, bw = p.bowling;
       if(bt && bt.status && bt.status !== 'dnb'){ runs = bt.runs||0; balls = bt.balls||0; bats = true; out = bt.status === 'out' ? 1 : 0; }
       if(bw && (bw.overs||0) > 0){ bo = miOversToBalls(bw.overs); rc = bw.runsConceded||0; wk = bw.wickets||0; bowls = true; }
-      const den = Math.max(B - balls - bo, 30);
-      const rpb = (R - runs - rc)/den;
-      const wpb = Math.max(W - out - wk, 0)/den;
-      const r = { key: miMatchKey(m), date: m.date, opp: m.opposition, result: m.result, pid: p.playerId,
-                  runs, balls, out, bo, rc, wk, bats, bowls, par, ourTotal: a.runs, theirTotal: b.runs,
-                  batRaw: null, econRaw: null, wickRaw: null };
-      if(bats) r.batRaw = ((runs - balls*rpb*BATSHARE) - V*(out - (1 - Math.pow(1 - wpb, balls))))/par*100;
-      if(bowls){ r.econRaw = (bo*rpb - rc)/par*100; r.wickRaw = V*(wk - bo*wpb)/par*100; }
-      perfRows.push(r);
+      if(!bats && !bowls) return;
+      perfRows.push({ key: miMatchKey(m), date: m.date, opp: m.opposition, result: m.result, isWin, pid: p.playerId,
+                      runs, balls, out, bo, rc, wk, bats, bowls, ourTotal: a.runs, theirTotal: b.runs,
+                      batShare:0, partShare:0, wktShare:0, econShare:0 });
     });
-    // Win batting share: each batter's share of our total, nudged by pace vs the team's own pace in that match.
-    if(m.result === 'Win' && a.runs > 0){
-      const bRows = perfRows.filter(r=>r.bats);
-      const tr = bRows.reduce((s,r)=>s+r.runs,0), tbl = bRows.reduce((s,r)=>s+r.balls,0);
-      const teamSR = tbl ? tr/tbl : 0;
+    // --- batting: own runs share (pace-nudged) and partnership share ---
+    const bRows = perfRows.filter(r=>r.bats);
+    const tr = bRows.reduce((s,r)=>s+r.runs,0), tbl = bRows.reduce((s,r)=>s+r.balls,0);
+    const teamSR = tbl ? tr/tbl : 0;
+    const byId = {}; bRows.forEach(r=>{ byId[r.pid] = r; });
+    if(a.runs > 0){
       bRows.forEach(r=>{
-        const share = r.runs / a.runs;
         const pace = (r.balls > 0 && teamSR > 0) ? Math.max(0.5, Math.min(1.25, (r.runs/r.balls)/teamSR)) : 1;
-        r.winShare = share * pace;
+        r.batShare = (r.runs / a.runs) * pace;
+      });
+      (m.partnerships||[]).forEach(pt=>{
+        (pt.batterIds||[]).forEach(id=>{ if(byId[id]) byId[id].partShare += 0.5 * (pt.runs||0) / a.runs; });
       });
     }
-    perfRows.forEach(r=>rows.push(r));
+    // --- bowling: wickets share and runs-saved share ---
+    const theirBalls = b.overs*6, theirPace = theirBalls ? b.runs/theirBalls : 0;
+    const bwRows = perfRows.filter(r=>r.bowls);
+    let totSaved = 0;
+    bwRows.forEach(r=>{ r.saved = Math.max(0, r.bo*theirPace - r.rc); totSaved += r.saved; });
+    bwRows.forEach(r=>{
+      r.wktShare = b.wkts > 0 ? r.wk / b.wkts : 0;
+      r.econShare = totSaved > 0 ? r.saved / totSaved : 0;
+    });
+    perfRows.forEach(r=>{
+      r.batPart  = r.bats  ? 100 * 0.5 * (0.5*r.batShare + 0.5*r.partShare) : 0;
+      r.bowlPart = r.bowls ? 100 * 0.5 * (0.5*r.wktShare + 0.5*r.econShare) : 0;
+      r.credit = r.batPart + r.bowlPart;            // what the player produced this match
+      r.winPts = r.isWin ? r.credit : 0;            // counts toward Match Impact only in a win
+      rows.push(r);
+    });
   });
-  const mean = arr => arr.length ? arr.reduce((s,x)=>s+x,0)/arr.length : 0;
-  const ob = mean(rows.filter(r=>r.batRaw !== null).map(r=>r.batRaw));
-  const oe = mean(rows.filter(r=>r.econRaw !== null).map(r=>r.econRaw));
-  const ow = mean(rows.filter(r=>r.wickRaw !== null).map(r=>r.wickRaw));
-  rows.forEach(r=>{
-    r.bat  = r.batRaw  !== null ? r.batRaw - ob : null;
-    r.econ = r.econRaw !== null ? r.econRaw - oe : null;
-    r.wick = r.wickRaw !== null ? r.wickRaw - ow : null;
-    r.bowl = r.econ !== null ? r.econ + r.wick : null;
-    r.total = (r.bat || 0) + (r.bowl || 0); // a discipline not used in a match counts as 0 (= average)
-  });
-  return { rows, skipped, offsets:{ bat:ob, econ:oe, wick:ow }, batShare: BATSHARE };
+  return { rows, skipped };
 }
 
 function miScopedMatchKeys(){
@@ -1851,9 +1874,8 @@ function miScopedMatchKeys(){
   return new Set(scoped.map(miMatchKey));
 }
 function miNum(id, dflt){ const el = document.getElementById(id); const v = el ? parseInt(el.value,10) : NaN; return isNaN(v) || v < 1 ? dflt : v; }
-function miFmt(x, d){ if(x === null || x === undefined || isNaN(x)) return '—'; d = d === undefined ? 1 : d; const s = x.toFixed(d); return (x > 0 && !s.startsWith('-') ? '+' : '') + s; }
-function miCls(x){ return x === null || x === undefined ? '' : (x > 0.05 ? 'color:var(--win)' : (x < -0.05 ? 'color:var(--loss)' : '')); }
-function miCell(x, d){ return `<td style="${miCls(x)}">${miFmt(x,d)}</td>`; }
+function miFmt(x, d){ if(x === null || x === undefined || isNaN(x)) return '—'; return x.toFixed(d === undefined ? 1 : d); }
+function miCell(x, d){ return `<td>${miFmt(x,d)}</td>`; }
 function miName(pid){ return `<span style="cursor:pointer" onclick="jumpToProfile('${pid}')">${playerName(pid)}</span>`; }
 
 function miAggregate(){
@@ -1865,32 +1887,31 @@ function miAggregate(){
   scopedRows.forEach(r=>{ (byMatch[r.key] = byMatch[r.key] || []).push(r); });
   const led = {};
   Object.values(byMatch).forEach(rs=>{
-    const top = Math.max.apply(null, rs.map(r=>r.total));
-    rs.forEach(r=>{ if(Math.abs(r.total - top) < 1e-9 && top > 0) led[r.pid] = (led[r.pid]||0) + 1; });
+    if(!rs[0].isWin) return;
+    const top = Math.max.apply(null, rs.map(r=>r.credit));
+    rs.forEach(r=>{ if(Math.abs(r.credit - top) < 1e-9 && top > 0) led[r.pid] = (led[r.pid]||0) + 1; });
   });
   const byPlayer = {};
   scopedRows.forEach(r=>{ (byPlayer[r.pid] = byPlayer[r.pid] || []).push(r); });
   const out = [];
+  const sum = (arr, f) => arr.reduce((s,r)=>s+f(r), 0);
   Object.keys(byPlayer).forEach(pid=>{
     const p = players.find(x=>x.id === pid);
     if(!p || (!includeInactive && p.active === false)) return;
     const rs = byPlayer[pid];
-    const bat = rs.filter(r=>r.bat !== null), bowl = rs.filter(r=>r.bowl !== null);
-    const sum = (arr, f) => arr.reduce((s,r)=>s+f(r), 0);
-    const wins = rs.filter(r=>r.result === 'Win' && r.winShare !== undefined);
+    const wins = rs.filter(r=>r.isWin), losses = rs.filter(r=>!r.isWin);
+    const bat = rs.filter(r=>r.bats), bowl = rs.filter(r=>r.bowls);
     out.push({
-      pid, matches: rs.length, innings: bat.length, spells: bowl.length,
-      batPerMatch: sum(rs, r=>r.bat||0)/rs.length,
-      bowlPerMatch: sum(rs, r=>r.bowl||0)/rs.length,
-      totalPerMatch: sum(rs, r=>r.total)/rs.length,
-      batPerInn: bat.length ? sum(bat, r=>r.bat)/bat.length : null,
-      econPerSpell: bowl.length ? sum(bowl, r=>r.econ)/bowl.length : null,
-      wickPerSpell: bowl.length ? sum(bowl, r=>r.wick)/bowl.length : null,
-      bowlPerSpell: bowl.length ? sum(bowl, r=>r.bowl)/bowl.length : null,
+      pid, matches: rs.length, wins: wins.length, losses: losses.length, innings: bat.length, spells: bowl.length,
+      impact: sum(wins, r=>r.credit)/rs.length,                         // per match played (losses count as 0)
+      batPart: sum(wins, r=>r.batPart)/rs.length,
+      bowlPart: sum(wins, r=>r.bowlPart)/rs.length,
+      perWin: wins.length ? sum(wins, r=>r.credit)/wins.length : null,
+      perLoss: losses.length ? sum(losses, r=>r.credit)/losses.length : null,
+      batPerInn: bat.length ? sum(bat.filter(r=>r.isWin), r=>r.batPart)/bat.length : null,
+      bowlPerSpell: bowl.length ? sum(bowl.filter(r=>r.isWin), r=>r.bowlPart)/bowl.length : null,
       runs: sum(bat, r=>r.runs), balls: sum(bat, r=>r.balls),
       wk: sum(bowl, r=>r.wk), rc: sum(bowl, r=>r.rc), bo: sum(bowl, r=>r.bo),
-      winsBatted: wins.length,
-      winShare: wins.length ? sum(wins, r=>r.winShare)/wins.length : null,
       led: led[pid] || 0
     });
   });
@@ -1915,37 +1936,36 @@ function renderMatchImpactTab(){
   const minM = miNum('miMinMatches', 6), minI = miNum('miMinInnings', 6), minS = miNum('miMinSpells', 5);
   const note = (n, what) => `<div class="sub" style="margin-top:8px;margin-bottom:0">Players with fewer than ${n} ${what} in this scope are listed in "Show everyone" only.</div>`;
 
-  // --- Overall (Batting + Bowling per match played) ---
+  // --- Overall: impact on winning, per match played ---
   const expand = !!window._miExpand;
-  let all = data.slice().sort((a,b)=>b.totalPerMatch - a.totalPerMatch);
-  let shown = expand ? all : all.filter(r=>r.matches >= minM);
+  const all = data.slice().sort((a,b)=>b.impact - a.impact);
+  const shown = expand ? all : all.filter(r=>r.matches >= minM);
   if(!all.length){ elOverall.innerHTML = '<div class="empty">No matches with both team scores logged in this scope.</div>'; }
   else {
-    let h = '<table><tr><th>#</th><th>Player</th><th>Matches</th><th>Batting / match</th><th>Bowling / match</th><th>Total / match</th><th>Win batting share</th><th>Top of match</th></tr>';
+    let h = '<table><tr><th>#</th><th>Player</th><th>Matches (wins)</th><th>Match Impact / match</th><th>Batting part</th><th>Bowling part</th><th>Per win played</th><th>In losses (per loss)</th><th>Top of a win</th></tr>';
     shown.forEach((r,i)=>{
-      h += `<tr><td>${i+1}</td><td>${miName(r.pid)}</td><td>${r.matches}</td>${miCell(r.batPerMatch)}${miCell(r.bowlPerMatch)}<td style="${miCls(r.totalPerMatch)};font-weight:700">${miFmt(r.totalPerMatch)}</td>`
-         + `<td>${r.winShare === null ? '—' : (r.winShare*100).toFixed(1)+'%'}<span style="color:var(--muted);font-size:11px"> (${r.winsBatted}w)</span></td><td>${r.led}</td></tr>`;
+      h += `<tr><td>${i+1}</td><td>${miName(r.pid)}</td><td>${r.matches} (${r.wins})</td><td style="font-weight:700">${miFmt(r.impact)}</td>${miCell(r.batPart)}${miCell(r.bowlPart)}${miCell(r.perWin)}<td style="color:var(--muted)">${miFmt(r.perLoss)}</td><td>${r.led}</td></tr>`;
     });
     h += '</table>';
-    h += `<div class="sub" style="margin-top:8px;margin-bottom:0">Batting / match + Bowling / match = Total / match exactly. Every match played counts; a discipline the player didn't use that day counts as 0 (average). Win batting share = average share of our total in wins they batted in (pace-adjusted, extras not credited to anyone).</div>`;
+    h += `<div class="sub" style="margin-top:8px;margin-bottom:0">Match Impact = Batting part + Bowling part. It is the average share of a win the player produced, per match played, where one whole team win = 100 points. Matches we lost count as 0 here; what a player produced in those is shown in the muted "In losses" column and is not part of the score. Fielding is not included.</div>`;
     if(!expand) h += note(minM, 'matches');
     elOverall.innerHTML = h;
   }
   const btn = document.getElementById('miExpandBtn'); if(btn) btn.textContent = expand ? 'Show only qualified players' : 'Show everyone';
 
-  // --- Batting ranking (per innings) ---
+  // --- Batting (impact on winning, per innings) ---
   const bat = data.filter(r=>r.innings >= (expand?1:minI)).sort((a,b)=>b.batPerInn - a.batPerInn);
-  let hb = '<table><tr><th>#</th><th>Player</th><th>Innings</th><th>Runs (balls)</th><th>Batting impact / innings</th><th>Win batting share</th></tr>';
-  bat.forEach((r,i)=>{ hb += `<tr><td>${i+1}</td><td>${miName(r.pid)}</td><td>${r.innings}</td><td>${r.runs} (${r.balls})</td>${miCell(r.batPerInn)}<td>${r.winShare === null ? '—' : (r.winShare*100).toFixed(1)+'%'}</td></tr>`; });
-  hb += '</table>';
+  let hb = '<table><tr><th>#</th><th>Player</th><th>Innings</th><th>Runs (balls)</th><th>Batting part / innings</th></tr>';
+  bat.forEach((r,i)=>{ hb += `<tr><td>${i+1}</td><td>${miName(r.pid)}</td><td>${r.innings}</td><td>${r.runs} (${r.balls})</td><td style="font-weight:700">${miFmt(r.batPerInn)}</td></tr>`; });
+  hb += '</table><div class="sub" style="margin-top:8px;margin-bottom:0">Winning-match batting credit averaged over every innings (innings in losses count as 0). Includes the partnership credit.</div>';
   document.getElementById('miBatRank').innerHTML = bat.length ? hb + (expand ? '' : note(minI, 'innings')) : '<div class="empty">No batters meet the minimum in this scope.</div>';
 
-  // --- Bowling ranking (per spell) ---
+  // --- Bowling (impact on winning, per spell) ---
   const bowl = data.filter(r=>r.spells >= (expand?1:minS)).sort((a,b)=>b.bowlPerSpell - a.bowlPerSpell);
-  let hw = '<table><tr><th>#</th><th>Player</th><th>Spells</th><th>Wkts-Runs (overs)</th><th>Economy part</th><th>Wickets part</th><th>Bowling impact / spell</th></tr>';
-  bowl.forEach((r,i)=>{ hw += `<tr><td>${i+1}</td><td>${miName(r.pid)}</td><td>${r.spells}</td><td>${r.wk}-${r.rc} (${Math.floor(r.bo/6)}.${r.bo%6})</td>${miCell(r.econPerSpell)}${miCell(r.wickPerSpell)}<td style="${miCls(r.bowlPerSpell)};font-weight:700">${miFmt(r.bowlPerSpell)}</td></tr>`; });
-  hw += '</table>';
-  document.getElementById('miBowlRank').innerHTML = bowl.length ? hw + `<div class="sub" style="margin-top:8px;margin-bottom:0">Economy part = runs saved compared with the other bowlers in that match. Wickets part = wickets above what an average bowler takes in the same balls, at ${MI_WICKET_VALUE} runs each.</div>` + (expand ? '' : note(minS, 'spells')) : '<div class="empty">No bowlers meet the minimum in this scope.</div>';
+  let hw = '<table><tr><th>#</th><th>Player</th><th>Spells</th><th>Wkts-Runs (overs)</th><th>Bowling part / spell</th></tr>';
+  bowl.forEach((r,i)=>{ hw += `<tr><td>${i+1}</td><td>${miName(r.pid)}</td><td>${r.spells}</td><td>${r.wk}-${r.rc} (${Math.floor(r.bo/6)}.${r.bo%6})</td><td style="font-weight:700">${miFmt(r.bowlPerSpell)}</td></tr>`; });
+  hw += '</table><div class="sub" style="margin-top:8px;margin-bottom:0">Winning-match bowling credit averaged over every spell: half from the share of the opposition\'s wickets, half from the share of runs saved against their scoring pace.</div>';
+  document.getElementById('miBowlRank').innerHTML = bowl.length ? hw + (expand ? '' : note(minS, 'spells')) : '<div class="empty">No bowlers meet the minimum in this scope.</div>';
 
   renderMatchImpactMatchTable();
 }
@@ -1962,14 +1982,14 @@ function renderMatchImpactMatchTable(){
   if(prev && keys.includes(prev)) sel.value = prev;
   const key = sel.value;
   if(!key){ host.innerHTML = '<div class="empty">No matches with both team scores logged yet.</div>'; return; }
-  const rs = rows.filter(r=>r.key === key).sort((a,b)=>b.total - a.total);
+  const rs = rows.filter(r=>r.key === key).sort((a,b)=>b.credit - a.credit);
   const r0 = rs[0];
-  let h = `<div class="sub" style="margin-bottom:8px">Us ${r0.ourTotal} · Them ${r0.theirTotal} · par for this match ${((r0.ourTotal + r0.theirTotal)/2).toFixed(0)} per innings. Players with no batting and no bowling that day show 0.</div>`;
-  h += '<table><tr><th>Player</th><th>Batting</th><th>Batting impact</th><th>Bowling</th><th>Economy part</th><th>Wickets part</th><th>Bowling impact</th><th>Total</th></tr>';
+  let h = `<div class="sub" style="margin-bottom:8px">Us ${r0.ourTotal} · Them ${r0.theirTotal} · ${r0.isWin ? 'a win, so these points count toward Match Impact (the team total is about 100).' : 'not a win, so these points are shown for information and do not count toward Match Impact.'}</div>`;
+  h += '<table><tr><th>Player</th><th>Batting</th><th>Batting part</th><th>Bowling</th><th>Bowling part</th><th>Total</th></tr>';
   rs.forEach(r=>{
     const batTxt = r.bats ? `${r.runs}${r.out ? '' : '*'} (${r.balls})` : '—';
     const bowlTxt = r.bowls ? `${r.wk}-${r.rc} (${Math.floor(r.bo/6)}.${r.bo%6})` : '—';
-    h += `<tr><td>${miName(r.pid)}</td><td>${batTxt}</td>${miCell(r.bat)}<td>${bowlTxt}</td>${miCell(r.econ)}${miCell(r.wick)}${miCell(r.bowl)}<td style="${miCls(r.total)};font-weight:700">${miFmt(r.total)}</td></tr>`;
+    h += `<tr><td>${miName(r.pid)}</td><td>${batTxt}</td>${miCell(r.batPart)}<td>${bowlTxt}</td>${miCell(r.bowlPart)}<td style="font-weight:700">${miFmt(r.credit)}</td></tr>`;
   });
   host.innerHTML = h + '</table>';
 }
