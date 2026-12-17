@@ -376,7 +376,7 @@ button.btn.small{padding:6px 13px;font-size:12.5px;}
       <button class="navbtn" data-tab="profiles">Player Profiles</button>
       <button class="navbtn" data-tab="addmatch">Add Match</button>
       <button class="navbtn" data-tab="matches">Match Log</button>
-      <button class="navbtn" data-tab="bbb">Ball by Ball</button>
+      <button class="navbtn" data-tab="bbb">Live Scoring</button>
       <button class="navbtn" data-tab="selection">Selection & Rotation</button>
       <button class="navbtn" data-tab="duties">Match Duties</button>
       <button class="navbtn" data-tab="matchday">Match Day</button>
@@ -834,8 +834,8 @@ button.btn.small{padding:6px 13px;font-size:12.5px;}
 
       <!-- DATA -->
       <div class="tab" id="tab-bbb">
-        <h2>Ball by Ball</h2>
-        <div class="sub">Score a match ball by ball, after the game or live. Every ball can be undone, and the finished match goes straight into the Match Log.</div>
+        <h2>Live Scoring</h2>
+        <div class="sub">Score a match ball by ball, after the game or live, with opposition player names if you have them. Every ball can be undone, and the finished match goes straight into the Match Log.</div>
         <div id="bbbRoot"></div>
       </div>
 
@@ -1635,7 +1635,7 @@ window.saveSelection = async function(){
   document.getElementById('selectionEditMsg').style.display = 'none';
   renderAll();
   toast(editingId ? 'Selection record updated' : 'Selection record saved');
-  if(!editingId){ const ns = selections[selections.length - 1]; setTimeout(() => { if(confirm('Selection saved for ' + ns.opposition + ' (' + ns.date + ').\n\nStart live scoring for this match now?\n\nCancel keeps it as "score pending" in the Ball by Ball tab.')) bbbScoreSelection(ns.id); }, 300); }
+  if(!editingId){ const ns = selections[selections.length - 1]; setTimeout(() => { if(confirm('Selection saved for ' + ns.opposition + ' (' + ns.date + ').\n\nStart live scoring for this match now?\n\nCancel keeps it as "score pending" in the Live Scoring tab.')) bbbScoreSelection(ns.id); }, 300); }
 };
 window.editSelection = function(id){
   const s = selections.find(x=>x.id===id);
@@ -4954,7 +4954,7 @@ function bbbReplay(setup, innIdx, ev, ctx){
   const oppKey = n => 'o' + n;
   ev.forEach((e, i) => {
     if(e.t === 'open'){
-      st.started = true; st.striker = e.s; st.non = e.n; st.bowler = usBat ? 'opp' : (e.b || null);
+      st.started = true; st.striker = e.s; st.non = e.n; st.bowler = e.b || (usBat ? 'opp' : null);
       getB(e.s); getB(e.n); st.order.push(e.s, e.n);
       if(!usBat){ st.oppNext = 3; }
       return;
@@ -4995,7 +4995,7 @@ function bbbReplay(setup, innIdx, ev, ctx){
     st.chips.push({ over: overIdx, label, wicket: !!e.w, extra: x !== '', evIdx: i, four: x === '' && r === 4, six: x === '' && r === 6 });
     if(legalBall && st.legal % 6 === 0){
       if(bw && st.overRuns === 0) bw.maidens++;
-      st.overRuns = 0; st.lastBowler = st.bowler; if(!usBat) st.bowler = null;
+      st.overRuns = 0; st.lastBowler = st.bowler; st.bowler = usBat ? 'opp' : null;
       const t = st.striker; st.striker = st.non; st.non = t;
     }
   });
@@ -5014,6 +5014,7 @@ function bbbReplay(setup, innIdx, ev, ctx){
 function bbbUndoBall(ev){
   const out = ev.slice();
   if(!out.some(e => e.t === 'ball')) return out;
+  if(out[out.length - 1].t === 'bowler' && /^ob\d+$/.test(out[out.length - 1].b)){ out.pop(); return out; }
   while(out.length && out[out.length - 1].t === 'bowler') out.pop();
   while(out.length && out[out.length - 1].t !== 'ball') out.pop();
   out.pop();
@@ -5058,6 +5059,7 @@ function bbbName(id){
   if(!id) return '—';
   if(id === 'opp') return 'Opposition';
   if(/^o\d+$/.test(id)) return ((window._bbb.entry && window._bbb.entry.oppNames) || {})[id] || ('Opp ' + id.slice(1));
+  if(/^ob\d+$/.test(id)) return ((window._bbb.entry && window._bbb.entry.oppBowlers) || {})[id] || ('Opp bowler ' + id.slice(2));
   const p = players.find(x => x.id === id); return p ? p.name : id;
 }
 function bbbShort(id){ const n = bbbName(id); const parts = n.split(' '); return parts.length > 1 ? parts[0] + ' ' + parts[parts.length-1][0] + '.' : n; }
@@ -5116,7 +5118,7 @@ function bbbBadge(){
   const b = document.querySelector('.navbtn[data-tab="bbb"]'); if(!b) return;
   const n = bbbPendingSelections().length, want = n ? n : '';
   if(b.dataset.n === String(want)) return; b.dataset.n = String(want);
-  b.innerHTML = 'Ball by Ball' + (n ? ` <span style="background:var(--loss);color:#fff;border-radius:999px;padding:1px 7px;font-size:11px;margin-left:4px">${n}</span>` : '');
+  b.innerHTML = 'Live Scoring' + (n ? ` <span style="background:var(--loss);color:#fff;border-radius:999px;padding:1px 7px;font-size:11px;margin-left:4px">${n}</span>` : '');
 }
 window.bbbScoreSelection = function(id){
   const s = selections.find(x => x.id === id); if(!s) return;
@@ -5155,6 +5157,7 @@ function bbbSetupHtml(){
       <div class="field"><label>Overs per side</label><input type="number" id="bbbOvers" value="20" min="1" max="50"></div>
       <div class="field"><label>Opposition all out after (wickets)</label><input type="number" id="bbbOppMaxW" value="10" min="1" max="10"></div>
     </div>
+    <div class="field" style="margin-top:6px"><label>Opposition players, in batting order (optional, one name per line — you can also add or rename them during the match)</label><textarea id="bbbOppList" rows="3" style="width:100%" placeholder="Laksh Gangwani\nJainil Jain\n..."></textarea></div>
     <label style="margin-top:6px;display:block">Our playing XI (we're all out when one batter is left)</label>
     <div class="checklist" id="bbbXiList">${act.map(p => `<label><input type="checkbox" value="${p.id}" ${pf.xi && pf.xi.includes(p.id) ? 'checked' : ''}> ${bbbEsc(p.name)}</label>`).join('')}</div>
     <button class="btn" style="margin-top:12px" onclick="bbbStart()">Start scoring</button>
@@ -5168,7 +5171,8 @@ window.bbbStart = function(){
   if(!v('bbbOpp')){ msg.textContent = 'Enter the opposition.'; return; }
   if(xi.length < 2){ msg.textContent = 'Tick at least 2 players for the XI.'; return; }
   const overs = parseInt(v('bbbOvers')) || 20;
-  window._bbb.entry = { id: uid(), status: 'draft', cur: 0, ended: [false, false], ev: [[], []],
+  const oppNames = {}; (document.getElementById('bbbOppList').value || '').split(/\r?\n/).map(x => x.trim()).filter(Boolean).slice(0, 11).forEach((n, i) => { oppNames['o' + (i + 1)] = n; });
+  window._bbb.entry = { id: uid(), status: 'draft', cur: 0, oppNames, oppBowlers: {}, ended: [false, false], ev: [[], []],
     setup: { opposition: v('bbbOpp'), date: v('bbbDate'), season: v('bbbSeason'), ground: v('bbbGround'), batFirst: v('bbbBatFirst'), overs,
              xi, maxW: Math.min(10, xi.length - 1), oppMaxW: Math.min(10, parseInt(v('bbbOppMaxW')) || 10) } };
   window._bbb.ui = { x: '', wk: null, card: false }; window._bbb.importNote = ''; window._bbb.prefill = null;
@@ -5215,8 +5219,11 @@ function bbbScoringHtml(entry){
   // players at the crease
   const bat = id => { const b = st.bat[id]; return b ? `${b.runs} (${b.balls})` : '0 (0)'; };
   const crease = usBat ? `<table><tr><th>Batting</th><th>Runs (balls)</th><th>4s</th><th>6s</th></tr>
-     ${[st.striker, st.non].filter(Boolean).map((id, i) => `<tr><td class="name">${bbbEsc(bbbName(id))}${i === 0 ? ' *' : ''}</td><td>${bat(id)}</td><td>${st.bat[id].fours}</td><td>${st.bat[id].sixes}</td></tr>`).join('')}</table>`
-    : `<table><tr><th>Bowling</th><th>O</th><th>M</th><th>R</th><th>W</th></tr>${st.bowler && st.bowl[st.bowler] ? bbbBowlRow(st.bowl[st.bowler]) : (st.bowler ? `<tr><td class="name">${bbbEsc(bbbName(st.bowler))}</td><td>0</td><td>0</td><td>0</td><td>0</td></tr>` : (st.done ? '<tr><td colspan="5" class="sub">Innings complete</td></tr>' : '<tr><td colspan="5" class="sub">Pick the next bowler</td></tr>'))}</table>`;
+     ${[st.striker, st.non].filter(Boolean).map((id, i) => `<tr><td class="name">${bbbEsc(bbbName(id))}${i === 0 ? ' *' : ''}</td><td>${bat(id)}</td><td>${st.bat[id].fours}</td><td>${st.bat[id].sixes}</td></tr>`).join('')}</table>
+     <div style="margin-top:8px;font-size:14px">Bowling: <strong>${st.bowler && st.bowler !== 'opp' ? bbbEsc(bbbName(st.bowler)) : 'not set'}</strong> <button class="btn small outline" onclick="bbbOppBowler()">${st.bowler && st.bowler !== 'opp' ? 'Change' : 'Add bowler'}</button></div>`
+    : `<table><tr><th>Batting</th><th>Runs (balls)</th><th>4s</th><th>6s</th></tr>
+     ${[st.striker, st.non].filter(Boolean).map((id, i) => `<tr><td class="name">${bbbEsc(bbbName(id))}${i === 0 ? ' *' : ''} <a href="#" style="font-size:12px" onclick="bbbRenameOpp('${id}');return false">name</a></td><td>${bat(id)}</td><td>${st.bat[id].fours}</td><td>${st.bat[id].sixes}</td></tr>`).join('')}</table>
+     <table style="margin-top:8px"><tr><th>Bowling</th><th>O</th><th>M</th><th>R</th><th>W</th></tr>${st.bowler && st.bowl[st.bowler] ? bbbBowlRow(st.bowl[st.bowler]) : (st.bowler ? `<tr><td class="name">${bbbEsc(bbbName(st.bowler))}</td><td>0</td><td>0</td><td>0</td><td>0</td></tr>` : (st.done ? '<tr><td colspan="5" class="sub">Innings complete</td></tr>' : '<tr><td colspan="5" class="sub">Pick the next bowler</td></tr>'))}</table>`;
   let body = `<div class="card" style="margin-bottom:12px">${crease}</div>`;
   if(st.done) body += bbbDoneHtml(entry, st);
   else if(st.needBowler) body += bbbBowlerPickHtml(entry, st);
@@ -5265,6 +5272,22 @@ window.bbbChangeOvers = function(){
     const t = prompt('Revised target (runs to win)? Leave blank to keep ' + bbbCtx(e, 1).target, ''); if(t && parseInt(t) > 0) s.target2 = parseInt(t);
   } else { s.overs = n; }
   bbbPersist(); renderBBB();
+};
+
+window.bbbRenameOpp = function(id){
+  const e = window._bbb.entry; if(!e) return; e.oppNames = e.oppNames || {};
+  const v = prompt('Name for this opposition batter', e.oppNames[id] || ''); if(v === null) return;
+  const n = v.trim(); if(n) e.oppNames[id] = n; else delete e.oppNames[id];
+  bbbPersist(); renderBBB();
+};
+window.bbbOppBowler = function(){
+  const e = window._bbb.entry; if(!e) return; e.oppBowlers = e.oppBowlers || {};
+  const known = Object.entries(e.oppBowlers).map(([id, n]) => n);
+  const v = prompt('Opposition bowler for this over' + (known.length ? '\nBowled so far: ' + known.join(', ') : ''), ''); if(v === null) return;
+  const n = v.trim(); if(!n) return;
+  let id = Object.keys(e.oppBowlers).find(k => e.oppBowlers[k].toLowerCase() === n.toLowerCase());
+  if(!id){ id = 'ob' + (Object.keys(e.oppBowlers).length + 1); e.oppBowlers[id] = n; }
+  e.ev[e.cur].push({ t: 'bowler', b: id }); bbbPersist(); renderBBB();
 };
 window.bbbSetX = function(k){ const u = window._bbb.ui; u.x = u.x === k ? '' : k; renderBBB(); };
 function bbbCommit(ev){
@@ -5435,14 +5458,15 @@ function bbbParseCommentary(text, setup, innIdx, plist){
   const names = [];
   for(const o of overs) for(const b of o.balls){ const s = b.desc ? strikerOf(b) : null; if(s && !names.includes(s)) names.push(s); if(b.next) break; }
   let nonName = null; { const f = strikerOf(firstBall); nonName = names.find(n => n !== f) || null; }
-  const bowlerOf = o => usBat ? null : (bbbMatchPlayer(o.bowler, plist) || (unresolved.add(o.bowler), null));
+  const oppBowlers = {};
+  const bowlerOf = o => { if(usBat){ let id = Object.keys(oppBowlers).find(k => oppBowlers[k] === o.bowler); if(!id){ id = 'ob' + (Object.keys(oppBowlers).length + 1); oppBowlers[id] = o.bowler; } return id; } return bbbMatchPlayer(o.bowler, plist) || (unresolved.add(o.bowler), null); };
   const s1 = batId(strikerOf(firstBall));
   let n1 = nonName ? batId(nonName) : (usBat ? null : (ids._o2 = 'o2'));
   if(!usBat && !nonName) ids._o2 = 'o2';
   ev.push({ t: 'open', s: s1, n: n1 || 'o2', b: bowlerOf(overs[0]) || undefined });
   let wkts = 0;
   overs.forEach((o, oi) => {
-    if(oi > 0 && !usBat) ev.push({ t: 'bowler', b: bowlerOf(o) });
+    if(oi > 0) ev.push({ t: 'bowler', b: bowlerOf(o) });
     o.balls.forEach(b => {
       if(!b.desc) return;
       const lab = b.label || '.', e = { t: 'ball', x: '', r: 0, xr: 0 };
@@ -5474,7 +5498,7 @@ function bbbParseCommentary(text, setup, innIdx, plist){
     });
   });
   const need = [...unresolved];
-  return { ev, oppNames, finalSummary, unresolved: need, warn: [...warn], overs: overs.length };
+  return { ev, oppNames, oppBowlers, finalSummary, unresolved: need, warn: [...warn], overs: overs.length };
 }
 
 /* ----- import from CricBay commentary ----- */
@@ -5491,10 +5515,10 @@ window.bbbImport = function(){
   const r = bbbParseCommentary(txt, s, e.cur, players);
   if(r.error){ msg.textContent = r.error; return; }
   if(r.unresolved.length){ msg.textContent = 'These names are not in your player list, so nothing was imported: ' + r.unresolved.join(', ') + '. Add them under Players (or fix the spelling) and try again.'; return; }
-  const used = new Set(); r.ev.forEach(x => { [x.s, x.n, x.b].forEach(id => { if(id && !/^o\d+$/.test(id)) used.add(id); }); if(x.w){ if(x.w.f) used.add(x.w.f); if(x.w.n) used.add(x.w.n); } });
+  const used = new Set(); r.ev.forEach(x => { [x.s, x.n, x.b].forEach(id => { if(id && !/^ob?\d+$/.test(id)) used.add(id); }); if(x.w){ if(x.w.f) used.add(x.w.f); if(x.w.n) used.add(x.w.n); } });
   used.forEach(id => { if(!s.xi.includes(id)) s.xi.push(id); });
   s.maxW = Math.min(10, s.xi.length - 1);
-  e.ev[e.cur] = r.ev; e.ended[e.cur] = false; e.oppNames = Object.assign(e.oppNames || {}, r.oppNames);
+  e.ev[e.cur] = r.ev; e.ended[e.cur] = false; e.oppNames = Object.assign(e.oppNames || {}, r.oppNames); e.oppBowlers = Object.assign(e.oppBowlers || {}, r.oppBowlers || {});
   const st = bbbState(e), fs = r.finalSummary;
   window._bbb.importNote = `Imported ${r.overs} overs: ${st.runs}/${st.wkts} (${st.oversText}).` + (fs ? (fs.runs === st.runs && fs.wkts === st.wkts ? ' Matches the commentary total ✓' : ` Commentary says ${fs.runs}/${fs.wkts}, so check the balls.`) : '') + (r.warn.length ? ' Fielders not found in your list: ' + r.warn.join(', ') + '.' : '');
   bbbPersist(); renderBBB();
