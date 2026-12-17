@@ -3236,6 +3236,7 @@ window.saveBotSettings = async function(){
   toast('Chatbot endpoint saved');
 };
 function renderBotSettings(){
+  renderBotChips();
   const el = document.getElementById('botEndpoint');
   if(el && !el.value) el.value = settings.botEndpoint || '';
 }
@@ -3279,19 +3280,24 @@ function buildStatsContextSummary(){
     };
   });
 
-  const mvpTable = (typeof computeMVPTable === 'function') ? computeMVPTable(matches) : [];
   const mvpIdxTable = computeMVPIndex(matches);
+  const certOf = a => !a.lo ? null : (a.hi - a.lo <= 2 ? 'Firm' : a.hi - a.lo <= 5 ? 'Likely' : 'Uncertain');
+  const squadAvg = (()=>{ const v = mvpIdxTable.filter(r=>r.n >= 6 && isFinite(r.pts)); return v.length ? +(v.reduce((s,r)=>s+r.pts,0)/v.length).toFixed(1) : null; })();
   const playersSummary = players.map(p=>{
     const bat = battingStatsFor(p.id);
     const bowl = bowlingStatsFor(p.id);
     const field = fieldingStatsFor(p.id);
-    const mvpRow = mvpTable.find && mvpTable.find(r=>r.p && r.p.id===p.id);
+    const mv = mvpIdxTable.find(r=>r.pid===p.id);
+    let pos = null;
+    try{ const bp = bestPositionFor(p.id); if(bp) pos = { usualGroup: bp.usual.band.label, recommendedGroup: bp.band.label, evidence: bp.evidence, inningsInRecommendedGroup: bp.innings, totalInnings: bp.totalInnings }; }catch(e){}
     return {
-      name: p.name, role: p.role,
-      battingInnings: bat.innings, runs: bat.runs, battingAvg: +bat.avg.toFixed(1), strikeRate: +bat.sr.toFixed(1),
-      bowlingInnings: bowl.innings, wickets: bowl.wkts, economy: +bowl.econ.toFixed(2),
-      catches: field.catches, runouts: field.runouts, stumpings: field.stumpings,
-      mvpIndex: (()=>{ const x = mvpIdxTable.find(r=>r.pid===p.id); return x ? +x.idxL.toFixed(2) : null; })()
+      name: p.name, role: p.role, active: p.active !== false,
+      batting: { innings: bat.innings, runs: bat.runs, average: +bat.avg.toFixed(1), strikeRate: +bat.sr.toFixed(1) },
+      bowling: { spells: bowl.innings, overs: bowl.oversText, wickets: bowl.wkts, economy: +bowl.econ.toFixed(2) },
+      fielding: { catches: field.catches, runouts: field.runouts, stumpings: field.stumpings },
+      mvp: mv ? { rank: mv.rank || null, pointsPerMatch: +mv.pts.toFixed(1), tier: mvpTierName(mv.idxL), rankCertainty: certOf(mv), trend: mv.trend ? mv.trend.label : null,
+                  matches: mv.n, wins: mv.wins, battingPointsPerMatch: +(mv.batPM||0).toFixed(1), bowlingPointsPerMatch: +(mv.bowlPM||0).toFixed(1) } : null,
+      battingPositionAdvice: pos
     };
   });
 
@@ -3305,7 +3311,23 @@ function buildStatsContextSummary(){
   });
   const topPartnerships = Object.values(pairMap).sort((a,b)=>b.runs-a.runs).slice(0,10);
 
-  return { record, headToHead: h2h, matches: matchList, players: playersSummary, topPartnerships };
+  const about = { squadAverageMvpPoints: squadAvg, note: 'mvp.pointsPerMatch covers every match logged (all seasons combined). Match records include the season name.' };
+  return { about, record, headToHead: h2h, players: playersSummary, topPartnerships, matches: matchList };
+}
+window._botHistory = window._botHistory || [];
+function botEsc(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+function botFormat(s){
+  return botEsc(s).replace(/\*\*(.+?)\*\*/g,'<strong>$1</strong>')
+    .split('\n').map(l=>/^\s*[-*]\s+/.test(l) ? '&bull; ' + l.replace(/^\s*[-*]\s+/,'') : l).join('<br>');
+}
+window.askBotChip = function(q){ document.getElementById('botQuestionInput').value = q; askTeamBot(); };
+function renderBotChips(){
+  const log = document.getElementById('botChatLog'); if(!log || document.getElementById('botChips')) return;
+  const qs = ['Who is our MVP?', 'Who has improved recently?', 'Who should open the batting?', 'Which bowlers are most economical?', 'How do we do on turf vs baseball pitches?', 'Who are our best catchers?'];
+  const d = document.createElement('div'); d.id = 'botChips'; d.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;';
+  d.innerHTML = qs.map(q=>`<button class="btn outline small" onclick="askBotChip(this.textContent)">${botEsc(q)}</button>`).join('')
+    + '<button class="btn outline small" style="margin-left:auto" onclick="window._botHistory=[];document.getElementById(\'botChatLog\').innerHTML=\'\'">Clear chat</button>';
+  log.parentNode.insertBefore(d, log);
 }
 window.askTeamBot = async function(){
   const endpoint = (settings.botEndpoint || document.getElementById('botEndpoint').value.trim());
@@ -3315,7 +3337,7 @@ window.askTeamBot = async function(){
   if(!endpoint){ toast('Set and save the Chatbot Endpoint URL first'); return; }
   if(!question) return;
 
-  log.innerHTML += `<div style="margin-bottom:10px"><strong style="color:var(--pitch)">You:</strong> ${question}</div>`;
+  log.innerHTML += `<div style="margin-bottom:10px"><strong style="color:var(--pitch)">You:</strong> ${botEsc(question)}</div>`;
   input.value = '';
   const thinkingId = 'bot-thinking-'+Date.now();
   log.innerHTML += `<div id="${thinkingId}" style="margin-bottom:10px;color:var(--muted)"><strong>Team Bot:</strong> Thinking…</div>`;
@@ -3325,18 +3347,20 @@ window.askTeamBot = async function(){
     const context = buildStatsContextSummary();
     const resp = await fetch(endpoint, {
       method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({ question, context })
+      body: JSON.stringify({ question, context, history: window._botHistory.slice(-12) })
     });
     const data = await resp.json();
     const thinkingEl = document.getElementById(thinkingId);
     if(!resp.ok){
-      thinkingEl.innerHTML = `<strong style="color:var(--loss)">Team Bot:</strong> Error — ${data.error || resp.statusText}`;
+      thinkingEl.innerHTML = `<strong style="color:var(--loss)">Team Bot:</strong> Error — ${botEsc(data.error || resp.statusText)}`;
       return;
     }
-    thinkingEl.innerHTML = `<strong style="color:var(--pitch)">Team Bot:</strong> ${(data.answer||'No response').replace(/\n/g,'<br>')}`;
+    const answer = data.answer || 'No response';
+    window._botHistory.push({role:'user', content: question}, {role:'assistant', content: answer});
+    thinkingEl.style.color = ''; thinkingEl.innerHTML = `<strong style="color:var(--pitch)">Team Bot:</strong> ${botFormat(answer)}`;
   }catch(e){
     const thinkingEl = document.getElementById(thinkingId);
-    if(thinkingEl) thinkingEl.innerHTML = `<strong style="color:var(--loss)">Team Bot:</strong> Couldn't reach the endpoint — ${e.message}`;
+    if(thinkingEl) thinkingEl.innerHTML = `<strong style="color:var(--loss)">Team Bot:</strong> Couldn't reach the endpoint — ${botEsc(e.message)}`;
   }
   log.scrollTop = log.scrollHeight;
 };
