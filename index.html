@@ -5236,6 +5236,15 @@ function bbbBowlRow(w){ return `<tr><td class="name">${bbbEsc(bbbName(w.id))}</t
 
 function bbbOpenHtml(entry, st){
   const s = entry.setup, usBat = st.usBat;
+  const first = entry.cur === 0 && !entry.ev[0].length ? `<div class="card" style="margin-bottom:12px"><h3>Toss result</h3><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn ${s.batFirst === 'Us' ? '' : 'outline'}" onclick="bbbSetBatFirst('Us')">Vikrant bat first</button><button class="btn ${s.batFirst === 'Them' ? '' : 'outline'}" onclick="bbbSetBatFirst('Them')">${bbbEsc(s.opposition)} bat first</button></div></div>` : '';
+  return first + bbbOpenInner(entry, st);
+}
+window.bbbSetBatFirst = function(v){
+  const e = window._bbb.entry; if(!e || e.ev[0].length) return;
+  e.setup.batFirst = v; bbbPersist(); renderBBB();
+};
+function bbbOpenInner(entry, st){
+  const s = entry.setup, usBat = st.usBat;
   const opts = (ids, sel) => ids.map(id => `<option value="${id}" ${id === sel ? 'selected' : ''}>${bbbEsc(bbbName(id))}</option>`).join('');
   if(usBat) return `<div class="card"><h3>Who opens the batting?</h3><div class="row"><div class="field"><label>On strike</label><select id="bbbOpenS">${opts(s.xi, s.xi[0])}</select></div><div class="field"><label>Other opener</label><select id="bbbOpenN">${opts(s.xi, s.xi[1])}</select></div></div><button class="btn" onclick="bbbOpen()">Start innings</button></div>`;
   return `<div class="card"><h3>Who bowls the first over?</h3><div class="row"><div class="field"><label>Opening bowler</label><select id="bbbOpenB">${opts(s.xi, s.xi[s.xi.length - 1])}</select></div></div><button class="btn" onclick="bbbOpen()">Start innings</button></div>`;
