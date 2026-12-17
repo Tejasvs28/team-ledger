@@ -5073,6 +5073,14 @@ function bbbState(entry){ const i = entry.cur; return bbbReplay(entry.setup, i, 
 
 /* ----- saving (this device first, then Firestore) ----- */
 let _bbbTimer = null;
+// Firestore rejects arrays inside arrays and undefined values, so the two innings are stored as inn0 / inn1.
+function bbbForCloud(ent){
+  const c = JSON.parse(JSON.stringify(ent)); c.inn0 = c.ev[0]; c.inn1 = c.ev[1]; delete c.ev; return c;
+}
+function bbbFromCloud(d){
+  if(d && !d.ev && d.inn0){ d.ev = [d.inn0, d.inn1 || []]; delete d.inn0; delete d.inn1; }
+  return d;
+}
 function bbbPersist(){
   const e = window._bbb.entry; if(!e) return;
   e.updated = Date.now();
@@ -5082,7 +5090,7 @@ function bbbPersist(){
   _bbbTimer = setTimeout(async ()=>{
     try{
       const ent = window._bbb.entry; if(!ent) return;
-      await setDoc(doc(db, COLLECTION, 'bbb_' + ent.id), ent);
+      await setDoc(doc(db, COLLECTION, 'bbb_' + ent.id), bbbForCloud(ent));
       const title = `${ent.setup.date} vs ${ent.setup.opposition}`;
       const rest = window._bbb.index.filter(x => x.id !== ent.id);
       window._bbb.index = [{ id: ent.id, status: ent.status, title, updated: ent.updated }, ...rest];
@@ -5182,7 +5190,7 @@ window.bbbResume = async function(id, fromLocal){
   try{
     let e = null;
     if(fromLocal){ e = JSON.parse(localStorage.getItem('bbb_active')); }
-    else { const s = await getDoc(doc(db, COLLECTION, 'bbb_' + id)); if(s.exists()) e = s.data(); }
+    else { const s = await getDoc(doc(db, COLLECTION, 'bbb_' + id)); if(s.exists()) e = bbbFromCloud(s.data()); }
     if(!e){ toast('Could not load that match'); return; }
     window._bbb.entry = e; window._bbb.ui = { x: '', wk: null, card: false }; renderBBB();
   }catch(err){ toast('Could not load: ' + err.message); }
