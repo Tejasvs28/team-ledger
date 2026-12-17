@@ -5228,7 +5228,9 @@ function bbbScoringHtml(entry){
   const bat = id => { const b = st.bat[id]; return b ? `${b.runs} (${b.balls})` : '0 (0)'; };
   const crease = usBat ? `<table><tr><th>Batting</th><th>Runs (balls)</th><th>4s</th><th>6s</th></tr>
      ${[st.striker, st.non].filter(Boolean).map((id, i) => `<tr><td class="name">${bbbEsc(bbbName(id))}${i === 0 ? ' *' : ''}</td><td>${bat(id)}</td><td>${st.bat[id].fours}</td><td>${st.bat[id].sixes}</td></tr>`).join('')}</table>
-     <div style="margin-top:8px;font-size:14px">Bowling: <strong>${st.bowler && st.bowler !== 'opp' ? bbbEsc(bbbName(st.bowler)) : 'not set'}</strong> <button class="btn small outline" onclick="bbbOppBowler()">${st.bowler && st.bowler !== 'opp' ? 'Change' : 'Add bowler'}</button></div>`
+     <div style="margin-top:10px;font-size:14px">Bowling this over${st.bowler === 'opp' && st.legal > 0 && st.legal % 6 === 0 ? ' (new over: tap the bowler)' : ''}:
+       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">${Object.entries(entry.oppBowlers || {}).map(([id, n]) => `<button class="btn small ${st.bowler === id ? '' : 'outline'}" onclick="bbbPickOppBowler('${id}')">${bbbEsc(n)}</button>`).join('')}
+       <input id="bbbNewOppB" type="text" placeholder="New bowler name" style="width:150px;padding:6px 8px" onkeydown="if(event.key==='Enter')bbbAddOppBowler()"><button class="btn small" onclick="bbbAddOppBowler()">Add</button></div></div>`
     : `<table><tr><th>Batting</th><th>Runs (balls)</th><th>4s</th><th>6s</th></tr>
      ${[st.striker, st.non].filter(Boolean).map((id, i) => `<tr><td class="name">${bbbEsc(bbbName(id))}${i === 0 ? ' *' : ''} <a href="#" style="font-size:12px" onclick="bbbRenameOpp('${id}');return false">name</a></td><td>${bat(id)}</td><td>${st.bat[id].fours}</td><td>${st.bat[id].sixes}</td></tr>`).join('')}</table>
      <table style="margin-top:8px"><tr><th>Bowling</th><th>O</th><th>M</th><th>R</th><th>W</th></tr>${st.bowler && st.bowl[st.bowler] ? bbbBowlRow(st.bowl[st.bowler]) : (st.bowler ? `<tr><td class="name">${bbbEsc(bbbName(st.bowler))}</td><td>0</td><td>0</td><td>0</td><td>0</td></tr>` : (st.done ? '<tr><td colspan="5" class="sub">Innings complete</td></tr>' : '<tr><td colspan="5" class="sub">Pick the next bowler</td></tr>'))}</table>`;
@@ -5296,6 +5298,17 @@ window.bbbRenameOpp = function(id){
   const v = prompt('Name for this opposition batter', e.oppNames[id] || ''); if(v === null) return;
   const n = v.trim(); if(n) e.oppNames[id] = n; else delete e.oppNames[id];
   bbbPersist(); renderBBB();
+};
+window.bbbPickOppBowler = function(id){
+  const e = window._bbb.entry; if(!e) return; const st = bbbState(e); if(st.bowler === id) return;
+  e.ev[e.cur].push({ t: 'bowler', b: id }); bbbPersist(); renderBBB();
+};
+window.bbbAddOppBowler = function(){
+  const e = window._bbb.entry, inp = document.getElementById('bbbNewOppB'); if(!e || !inp) return;
+  const n = inp.value.trim(); if(!n) return; e.oppBowlers = e.oppBowlers || {};
+  let id = Object.keys(e.oppBowlers).find(k => e.oppBowlers[k].toLowerCase() === n.toLowerCase());
+  if(!id){ id = 'ob' + (Object.keys(e.oppBowlers).length + 1); e.oppBowlers[id] = n; }
+  bbbPickOppBowler(id);
 };
 window.bbbOppBowler = function(){
   const e = window._bbb.entry; if(!e) return; e.oppBowlers = e.oppBowlers || {};
