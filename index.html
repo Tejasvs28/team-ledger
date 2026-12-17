@@ -514,6 +514,7 @@ button.btn.small{padding:6px 13px;font-size:12.5px;}
       <div class="tab" id="tab-matches">
         <h2>Match Log</h2>
         <div class="sub">All matches stored so far.</div>
+        <div id="pitchFixBanner"></div>
         <div id="matchLogTable"></div>
       </div>
 
@@ -1375,7 +1376,47 @@ window.togglePartnerships = function(id){
   const row = document.getElementById('partnerships-'+id);
   if(row) row.style.display = row.style.display==='none' ? '' : 'none';
 };
+/* ---------------- FILL IN MISSING PITCH TYPES ---------------- */
+const PT_BASEBALL = 'Baseball diamond (Low-scoring, par 80-90)', PT_TURF = 'Turf/Mat (High-scoring, par 110-130)';
+const PT_KNOWN_GROUNDS = { 'ortega matting': PT_TURF, 'welch': PT_BASEBALL, 'hillview': PT_BASEBALL, 'hillview bb': PT_BASEBALL };   // stated by the captain
+function ptNorm(s){ return String(s||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim(); }
+function proposePitchFixes(){
+  const out = [];
+  matches.filter(m=>!m.pitchType).forEach(m=>{
+    let type = null, why = '';
+    const g = m.groundId ? grounds.find(x=>x.id===m.groundId) : null;
+    if(g && g.pitchType){ type = g.pitchType; why = 'its saved ground'; }
+    if(!type){
+      const same = matches.filter(o=>o !== m && o.pitchType && ptNorm(o.ground) === ptNorm(m.ground));
+      const counts = {}; same.forEach(o=>{ counts[o.pitchType] = (counts[o.pitchType]||0) + 1; });
+      const best = Object.entries(counts).sort((a,b)=>b[1]-a[1]);
+      if(best.length && (best.length === 1 || best[0][1] > best[1][1])){ type = best[0][0]; why = `${best[0][1]} other match${best[0][1]>1?'es':''} at this ground`; }
+    }
+    if(!type && PT_KNOWN_GROUNDS[ptNorm(m.ground)]){ type = PT_KNOWN_GROUNDS[ptNorm(m.ground)]; why = 'ground type you told me'; }
+    out.push({ m, type, why });
+  });
+  return out;
+}
+function renderPitchFixBanner(){
+  const el = document.getElementById('pitchFixBanner'); if(!el) return;
+  const n = matches.filter(m=>!m.pitchType).length;
+  el.innerHTML = n ? `<div class="card" style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;border-color:#E9C46A;background:#FFFBEF"><div style="flex:1;min-width:220px"><strong>${n} match${n>1?'es have':' has'} no pitch type.</strong><div class="sub" style="margin:2px 0 0">Pitch type feeds the baselines in MVP, Match Impact and Analysis. This fills it in from each ground's other matches, and you confirm before anything is saved.</div></div><button class="btn amber" onclick="fixMissingPitchTypes()">Fill in pitch types</button></div>` : '';
+}
+window.fixMissingPitchTypes = async function(){
+  const props = proposePitchFixes(), ok = props.filter(p=>p.type), skipped = props.filter(p=>!p.type);
+  if(!ok.length){ toast('No grounds I can work out. Set the pitch type on those matches by hand.'); return; }
+  const short = ty => ty === PT_BASEBALL ? 'Baseball diamond' : 'Turf/Mat';
+  const lines = ok.map(p=>`${p.m.date}  ${p.m.opposition}  (${p.m.ground})  →  ${short(p.type)}   [${p.why}]`).join('\n');
+  let msg = `Set the pitch type on ${ok.length} match(es)?\n\n${lines}`;
+  if(skipped.length) msg += `\n\nLeft blank (no evidence): ${skipped.map(p=>p.m.ground||'(no ground)').join(', ')}`;
+  if(!confirm(msg)) return;
+  ok.forEach(p=>{ p.m.pitchType = p.type; });
+  await saveMatches(); renderAll();
+  toast(`Pitch type set on ${ok.length} match(es)`);
+};
+
 function renderMatchLog(){
+  renderPitchFixBanner();
   const el = document.getElementById('matchLogTable');
   if(!matches.length){ el.innerHTML = '<div class="empty">No matches logged yet.</div>'; return; }
   const sorted = matches.slice().sort((a,b)=>b.date.localeCompare(a.date)); // newest first
