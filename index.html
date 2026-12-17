@@ -5081,6 +5081,12 @@ function bbbFromCloud(d){
   if(d && !d.ev && d.inn0){ d.ev = [d.inn0, d.inn1 || []]; delete d.inn0; delete d.inn1; }
   return d;
 }
+function bbbSummary(e){
+  try{
+    const i = e.cur, st = bbbReplay(e.setup, i, e.ev[i], bbbCtx(e, i));
+    return (st.started || i ? `${i === 0 ? '1st' : '2nd'} innings ${st.runs}/${st.wkts} (${st.oversText})` : 'not started') + `, ${e.ev[0].filter(x => x.t === 'ball').length + e.ev[1].filter(x => x.t === 'ball').length} balls`;
+  }catch(err){ return ''; }
+}
 function bbbPersist(){
   const e = window._bbb.entry; if(!e) return;
   e.updated = Date.now();
@@ -5092,8 +5098,10 @@ function bbbPersist(){
       const ent = window._bbb.entry; if(!ent) return;
       await setDoc(doc(db, COLLECTION, 'bbb_' + ent.id), bbbForCloud(ent));
       const title = `${ent.setup.date} vs ${ent.setup.opposition}`;
-      const rest = window._bbb.index.filter(x => x.id !== ent.id);
-      window._bbb.index = [{ id: ent.id, status: ent.status, title, updated: ent.updated }, ...rest];
+      // re-read the list first, so a match started on another device is not overwritten
+      let cur = []; try{ const s = await getDoc(doc(db, COLLECTION, 'balllogs')); cur = s.exists() ? (s.data().list || []) : []; }catch(err){}
+      const rest = cur.filter(x => x.id !== ent.id);
+      window._bbb.index = [{ id: ent.id, status: ent.status, title, updated: ent.updated, summary: bbbSummary(ent) }, ...rest];
       await setDoc(doc(db, COLLECTION, 'balllogs'), { list: window._bbb.index });
       window._bbb.saveState = 'Saved ✓';
     }catch(err){ window._bbb.saveState = 'Saved on this device only (' + (err.code || err.message) + ')'; }
@@ -5147,8 +5155,8 @@ function bbbSetupHtml(){
   let local = null; try{ local = JSON.parse(localStorage.getItem('bbb_active') || 'null'); }catch(e){}
   const drafts = window._bbb.index.filter(x => x.status === 'draft');
   const resumeBits = [];
-  if(local && local.status === 'draft' && !drafts.some(d => d.id === local.id)) resumeBits.push(`<tr><td>${bbbEsc(local.setup.date)} vs ${bbbEsc(local.setup.opposition)} <span class="sub">(on this device)</span></td><td style="text-align:right"><button class="btn small" onclick="bbbResume('${local.id}', true)">Resume</button></td></tr>`);
-  drafts.forEach(d => resumeBits.push(`<tr><td>${bbbEsc(d.title)}</td><td style="text-align:right"><button class="btn small" onclick="bbbResume('${d.id}')">Resume</button> <button class="btn small outline" onclick="bbbDeleteDraft('${d.id}')">Delete</button></td></tr>`));
+  if(local && local.status === 'draft' && !drafts.some(d => d.id === local.id)) resumeBits.push(`<tr><td>${bbbEsc(local.setup.date)} vs ${bbbEsc(local.setup.opposition)} <span class="sub">(on this device) ${bbbEsc(bbbSummary(local))}</span></td><td style="text-align:right"><button class="btn small" onclick="bbbResume('${local.id}', true)">Resume</button> <button class="btn small outline" onclick="bbbDeleteDraft('${local.id}')">Delete</button></td></tr>`);
+  drafts.forEach(d => resumeBits.push(`<tr><td>${bbbEsc(d.title)} <span class="sub">${bbbEsc(d.summary || '')}</span></td><td style="text-align:right"><button class="btn small" onclick="bbbResume('${d.id}')">Resume</button> <button class="btn small outline" onclick="bbbDeleteDraft('${d.id}')">Delete</button></td></tr>`));
   const pf = window._bbb.prefill || {};
   return `
   ${bbbPendingHtml()}
@@ -5197,7 +5205,8 @@ window.bbbResume = async function(id, fromLocal){
 };
 window.bbbDeleteDraft = async function(id){
   if(!confirm('Delete this match in progress? The balls entered so far are lost.')) return;
-  window._bbb.index = window._bbb.index.filter(x => x.id !== id);
+  let cur = window._bbb.index; try{ const s = await getDoc(doc(db, COLLECTION, 'balllogs')); if(s.exists()) cur = s.data().list || []; }catch(e){}
+  window._bbb.index = cur.filter(x => x.id !== id);
   try{ await setDoc(doc(db, COLLECTION, 'balllogs'), { list: window._bbb.index }); }catch(e){}
   try{ const l = JSON.parse(localStorage.getItem('bbb_active') || 'null'); if(l && l.id === id) localStorage.removeItem('bbb_active'); }catch(e){}
   renderBBB();
