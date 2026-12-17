@@ -1635,6 +1635,7 @@ window.saveSelection = async function(){
   document.getElementById('selectionEditMsg').style.display = 'none';
   renderAll();
   toast(editingId ? 'Selection record updated' : 'Selection record saved');
+  if(!editingId){ const ns = selections[selections.length - 1]; setTimeout(() => { if(confirm('Selection saved for ' + ns.opposition + ' (' + ns.date + ').\n\nStart live scoring for this match now?\n\nCancel keeps it as "score pending" in the Ball by Ball tab.')) bbbScoreSelection(ns.id); }, 300); }
 };
 window.editSelection = function(id){
   const s = selections.find(x=>x.id===id);
@@ -2889,7 +2890,7 @@ function renderSelectionLog(){
     const linked = findLinkedMatch(s);
     const statusHtml = linked
       ? `<span class="pill ${linked.result==='Win'?'win':(linked.result==='Loss'?'loss':'tie')}">Linked — ${linked.result}</span>`
-      : `<span class="pill" style="background:#eee;color:var(--muted)">Awaiting match entry</span>`;
+      : `<span class="pill" style="background:#F6E7B8;color:var(--ink)">Score pending</span> <button class="btn small" onclick="bbbScoreSelection('${s.id}')">Score it</button>`;
     h += `<tr><td>${s.date}</td><td class="name">${s.opposition}</td><td>${s.available.length}</td><td>${s.selectedXI.length}</td><td>${statusHtml}</td>
       <td style="font-family:'Inter',sans-serif">${s.notes||'—'}</td>
       <td><button class="btn outline small" onclick="editSelection('${s.id}')">Edit</button> <button class="btn danger small" onclick="deleteSelection('${s.id}')">Delete</button></td></tr>`;
@@ -5104,20 +5105,48 @@ function renderBBB(){
   root.innerHTML = b.entry ? bbbScoringHtml(b.entry) : bbbSetupHtml();
   bbbSaveBadge();
 }
+
+/* ----- selections waiting for a score ----- */
+function bbbPendingSelections(){
+  const cutoff = new Date(Date.now() - 21*864e5).toISOString().slice(0,10);
+  return selections.filter(s => s.date >= cutoff && !findLinkedMatch(s)).sort((a,b) => a.date.localeCompare(b.date));
+}
+function bbbDraftFor(s){ const t = `${s.date} vs ${s.opposition}`; return window._bbb.index.find(x => x.status === 'draft' && x.title === t); }
+function bbbBadge(){
+  const b = document.querySelector('.navbtn[data-tab="bbb"]'); if(!b) return;
+  const n = bbbPendingSelections().length, want = n ? n : '';
+  if(b.dataset.n === String(want)) return; b.dataset.n = String(want);
+  b.innerHTML = 'Ball by Ball' + (n ? ` <span style="background:var(--loss);color:#fff;border-radius:999px;padding:1px 7px;font-size:11px;margin-left:4px">${n}</span>` : '');
+}
+window.bbbScoreSelection = function(id){
+  const s = selections.find(x => x.id === id); if(!s) return;
+  const d = bbbDraftFor(s); if(d){ switchTab('bbb'); bbbResume(d.id); return; }
+  window._bbb.entry = null; window._bbb.prefill = { opposition: s.opposition, date: s.date, xi: s.selectedXI.slice() };
+  switchTab('bbb'); window.scrollTo({ top: 0, behavior: 'smooth' });
+};
+function bbbPendingHtml(){
+  const list = bbbPendingSelections(); if(!list.length) return '';
+  const today = new Date().toISOString().slice(0,10);
+  return `<div class="card" style="border-color:var(--willow)"><h3>Scores pending</h3><table>${list.map(s => {
+    const d = bbbDraftFor(s), upcoming = s.date > today;
+    return `<tr><td class="name">${bbbEsc(s.date)} vs ${bbbEsc(s.opposition)} <span class="sub">${upcoming ? '(upcoming)' : d ? '(in progress)' : '(no score yet)'}</span></td><td style="text-align:right"><button class="btn small" onclick="bbbScoreSelection('${s.id}')">${d ? 'Resume scoring' : 'Start scoring'}</button></td></tr>`; }).join('')}</table></div>`;
+}
 function bbbSetupHtml(){
   const seasons = getDistinctSeasons(), ground = distinctGroundNamesEverUsed();
-  const act = players.filter(p => p.active !== false).sort((a,b)=>a.name.localeCompare(b.name));
+  const act = players.filter(p => p.active !== false || (window._bbb.prefill && window._bbb.prefill.xi.includes(p.id))).sort((a,b)=>a.name.localeCompare(b.name));
   let local = null; try{ local = JSON.parse(localStorage.getItem('bbb_active') || 'null'); }catch(e){}
   const drafts = window._bbb.index.filter(x => x.status === 'draft');
   const resumeBits = [];
   if(local && local.status === 'draft' && !drafts.some(d => d.id === local.id)) resumeBits.push(`<tr><td>${bbbEsc(local.setup.date)} vs ${bbbEsc(local.setup.opposition)} <span class="sub">(on this device)</span></td><td style="text-align:right"><button class="btn small" onclick="bbbResume('${local.id}', true)">Resume</button></td></tr>`);
   drafts.forEach(d => resumeBits.push(`<tr><td>${bbbEsc(d.title)}</td><td style="text-align:right"><button class="btn small" onclick="bbbResume('${d.id}')">Resume</button> <button class="btn small outline" onclick="bbbDeleteDraft('${d.id}')">Delete</button></td></tr>`));
+  const pf = window._bbb.prefill || {};
   return `
+  ${bbbPendingHtml()}
   ${resumeBits.length ? `<div class="card"><h3>Matches in progress</h3><table>${resumeBits.join('')}</table></div>` : ''}
   <div class="card"><h3>Start a match</h3>
     <div class="row">
-      <div class="field"><label>Opposition</label><input type="text" id="bbbOpp" placeholder="e.g. Tornadoes"></div>
-      <div class="field"><label>Date</label><input type="date" id="bbbDate" value="${new Date().toISOString().slice(0,10)}"></div>
+      <div class="field"><label>Opposition</label><input type="text" id="bbbOpp" placeholder="e.g. Tornadoes" value="${bbbEsc(pf.opposition || '')}"></div>
+      <div class="field"><label>Date</label><input type="date" id="bbbDate" value="${bbbEsc(pf.date || new Date().toISOString().slice(0,10))}"></div>
       <div class="field"><label>Season / tournament</label><input type="text" id="bbbSeason" list="bbbSeasonList" value="${bbbEsc(seasons[0] || '')}"><datalist id="bbbSeasonList">${seasons.map(s=>`<option value="${bbbEsc(s)}">`).join('')}</datalist></div>
     </div>
     <div class="row">
@@ -5127,7 +5156,7 @@ function bbbSetupHtml(){
       <div class="field"><label>Opposition all out after (wickets)</label><input type="number" id="bbbOppMaxW" value="10" min="1" max="10"></div>
     </div>
     <label style="margin-top:6px;display:block">Our playing XI (we're all out when one batter is left)</label>
-    <div class="checklist" id="bbbXiList">${act.map(p => `<label><input type="checkbox" value="${p.id}"> ${bbbEsc(p.name)}</label>`).join('')}</div>
+    <div class="checklist" id="bbbXiList">${act.map(p => `<label><input type="checkbox" value="${p.id}" ${pf.xi && pf.xi.includes(p.id) ? 'checked' : ''}> ${bbbEsc(p.name)}</label>`).join('')}</div>
     <button class="btn" style="margin-top:12px" onclick="bbbStart()">Start scoring</button>
     <div class="sub" id="bbbSetupMsg" style="margin-top:8px"></div>
   </div>`;
@@ -5142,7 +5171,7 @@ window.bbbStart = function(){
   window._bbb.entry = { id: uid(), status: 'draft', cur: 0, ended: [false, false], ev: [[], []],
     setup: { opposition: v('bbbOpp'), date: v('bbbDate'), season: v('bbbSeason'), ground: v('bbbGround'), batFirst: v('bbbBatFirst'), overs,
              xi, maxW: Math.min(10, xi.length - 1), oppMaxW: Math.min(10, parseInt(v('bbbOppMaxW')) || 10) } };
-  window._bbb.ui = { x: '', wk: null, card: false }; window._bbb.importNote = '';
+  window._bbb.ui = { x: '', wk: null, card: false }; window._bbb.importNote = ''; window._bbb.prefill = null;
   bbbPersist(); renderBBB();
 };
 window.bbbResume = async function(id, fromLocal){
@@ -5473,6 +5502,7 @@ window.bbbImport = function(){
 };
 
 function renderAll(){
+  bbbBadge();
   if(document.getElementById("tab-bbb") && document.getElementById("tab-bbb").classList.contains("active")) renderBBB();
   renderDashboard(); renderRoster(); renderMergePlayerPickers(); renderMatchChecklist(); renderMatchLinkPickers(); renderMatchLog(); renderGroundSuggestions();
   renderAvailChecklist(); renderRotationTable(); renderSelectionLog(); renderPollEndpointField(); renderPollList();
