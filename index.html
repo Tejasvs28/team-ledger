@@ -714,7 +714,7 @@ button.btn.small{padding:6px 13px;font-size:12.5px;}
 
         <div class="card">
           <h3>Ask the Team Bot</h3>
-          <div class="sub" style="margin-bottom:10px">Ask plain-English questions about your team's stats. Powered by ChatGPT via a Cloud Function proxy — one-time setup required, see the Data / Export tab for deployment instructions.</div>
+          <div class="sub" style="margin-bottom:10px">Ask plain-English questions about your team's stats. Powered by an AI model on Google Cloud (it looks up live match data) — one-time setup required, see the Data / Export tab for deployment instructions.</div>
           <div class="field"><label>Chatbot Endpoint URL (Cloud Function)</label><input type="text" id="botEndpoint" placeholder="https://us-central1-yourproject.cloudfunctions.net/chatBot"></div>
           <button class="btn outline small" onclick="saveBotSettings()">Save Endpoint</button>
           <span id="botSettingsMsg" style="margin-left:12px;color:var(--muted);font-size:12px;"></span>
@@ -3312,7 +3312,9 @@ function buildStatsContextSummary(){
   const topPartnerships = Object.values(pairMap).sort((a,b)=>b.runs-a.runs).slice(0,10);
 
   const about = { squadAverageMvpPoints: squadAvg, note: 'mvp.pointsPerMatch covers every match logged (all seasons combined). Match records include the season name.' };
-  return { about, record, headToHead: h2h, players: playersSummary, topPartnerships, matches: matchList };
+  // Scorecards are no longer sent: the bot looks them up live. Only a light match list goes along (for older bot versions and quick answers).
+  const matchesLight = matchList.map(({performances, ...m})=>m);
+  return { about, record, headToHead: h2h, players: playersSummary, topPartnerships, matches: matchesLight };
 }
 window._botHistory = window._botHistory || [];
 function botEsc(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
