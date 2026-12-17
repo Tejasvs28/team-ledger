@@ -2428,7 +2428,16 @@ const PRESET_GROUNDS = [
     parking:'USE THE MAP LINK. Park ONLY in the school parking lot. DO NOT use street parking. If CricBay receives any complaint about street parking, they will consider that game ABANDONED.',
     restroom:'Restroom is available in Sinnott Park, towards the far-end corner of long-on of the matting pitch.' },
   { name:'Ortega Matting', city:'Sunnyvale', pitchType:PT_TM, address:'636 Harrow Way, Sunnyvale, CA 94085', maps:'https://goo.gl/maps/7rXSuLajp2foHeLB6', stepInstructions:'',
-    parking:'Parking is available at the entrance of the park (intersection of Concord Way and Harrow Way). You can also parallel park on Harrow Way.', restroom:'' }
+    parking:'Parking is available at the entrance of the park (intersection of Concord Way and Harrow Way). You can also parallel park on Harrow Way.', restroom:'' },
+  { name:'George Page', city:'San Jose', pitchType:PT_BB, address:'Yeadon Way, San Jose, CA 95119', maps:'https://maps.app.goo.gl/czc31Qttk83uCsxb9?g_st=ipc', stepInstructions:'',
+    parking:'Parking on the curbside along Yeadon Way.',
+    restroom:'There is no restroom at this park (there used to be one). For now please use: Chevron at 6096 Cottle Rd, San Jose, CA 95123 [ETA: 2 mins]; Safeway at 5760 Cottle Rd, San Jose, CA 95123 [ETA: 4 mins]; Santa Teresa Library at 290 International Cir, San Jose, CA 95119 [ETA: 2 mins].' },
+  { name:'Northgate C', city:'Fremont', pitchType:PT_BB, address:'34001 Milton St, Fremont, CA 94555', maps:'https://maps.app.goo.gl/u1sCFQpqQhLA5qgz7?g_st=ic',
+    stepInstructions:'Put the pitch further up the ground away from the back fence, so the long-on / long-off boundary is shifted further away. This also lets you get a boundary towards square leg / long leg.',
+    parking:'Parking lot next to the ground. Park your cars ONLY in the parking lot. DO NOT use street parking.', restroom:'Restroom on the ground (towards long-off).' },
+  { name:'Central Park Cricket', city:'Fremont', pitchType:PT_TM, address:'1166 Stevenson Blvd, Fremont, CA 94538', maps:'https://maps.app.goo.gl/mafAmCEEXdUYoeQJ9?g_st=ic',
+    stepInstructions:'Special instructions by CricBay: Call 341-465-9495 for PM games if it is getting dark and the lights are not switched ON. Many games here run long because of frequent (water, tactical) breaks, and games get aborted because our permit expires and other leagues kick our teams out; they are then decided on DLS. So it is very important to start on time and keep the game moving.',
+    parking:'Parking lot on either side of the ground.', restroom:'Restrooms are present on either side of the ground.' }
 ];
 function presetGroundsToAdd(){
   return PRESET_GROUNDS.filter(pg => !grounds.some(g => normalizeGroundText(g.name) === normalizeGroundText(pg.name) || findGroundMatchId(pg.name)));
