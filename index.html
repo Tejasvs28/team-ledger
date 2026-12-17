@@ -627,6 +627,7 @@ button.btn.small{padding:6px 13px;font-size:12.5px;}
           <button class="btn" id="gSaveBtn" onclick="saveGround()">Save Ground</button>
           <button class="btn outline" id="gCancelEditBtn" style="display:none;margin-left:8px" onclick="cancelEditGround()">Cancel Edit</button>
           <div id="groundEditMsg" style="margin-top:8px;font-size:12px;color:var(--muted)"></div>
+          <div id="presetGroundsBanner" style="margin-top:14px"></div>
           <div id="groundsListTable" style="margin-top:14px"></div>
         </div>
 
@@ -2410,7 +2411,49 @@ window.deleteGround = async function(id){
   grounds = grounds.filter(g=>g.id!==id);
   await saveGrounds(); renderAll();
 };
+/* ---------------- GROUNDS FROM PAST MATCH-DAY MESSAGES ---------------- */
+const PT_BB = 'Baseball diamond (Low-scoring, par 80-90)', PT_TM = 'Turf/Mat (High-scoring, par 110-130)';
+const PRESET_GROUNDS = [
+  { name:'Glenmoor Elementary', city:'Fremont', pitchType:PT_BB, address:'4620 Mattos Dr, Fremont, CA 94536', maps:'https://maps.app.goo.gl/DNfYkHVNqndMBKxM9?g_st=ipc', stepInstructions:'',
+    parking:'On Sunday, due to religious events in the school, please DO NOT park in the school parking lot. ONLY park outside on the curbside.',
+    restroom:'Drive to the closest 7-Eleven on Central Avenue, or the Chevron gas station at the junction of Central and Blacow (the nearest gas station). PLEASE DO NOT USE SCHOOL RESTROOMS EVEN IF THEY ARE OPEN, THE SCHOOL HAS ASKED US NOT TO.' },
+  { name:'AHS Track', city:'Fremont', pitchType:PT_BB, address:'3660 Alder Avenue, Fremont, CA 94536', maps:'https://maps.app.goo.gl/gNtRc6MgKhvedEGw9?g_st=ic', stepInstructions:'',
+    parking:'Plenty of parking is available in the school parking lot.',
+    restroom:'Public restrooms are near Los Cerritos Ground, and sometimes a blue porta-potty is available far down the ground in AHS itself. If the restroom in Los Cerritos Park is not open, check the restroom in the Los Cerritos Community Center. If neither is open, go to the nearest Lucky\'s or ARCO gas station.' },
+  { name:'Paul Moore', city:'San Jose', pitchType:PT_BB, address:'1426 Hillsdale Ave, San Jose, CA 95118', maps:'https://maps.app.goo.gl/EkoQBFna2UCQDoWx9?g_st=ic', stepInstructions:'',
+    parking:'Parking on the roadside alongside the ground.', restroom:'Restroom is right on the ground.' },
+  { name:'Welch Park', city:'San Jose', pitchType:PT_BB, address:'1955 Clarice Drive, San Jose, CA 95122', maps:'https://maps.app.goo.gl/QZfkajeGYqqnpxnh8?g_st=ipc', stepInstructions:'',
+    parking:'Lots of parking in the parking lot. Any overflow parking can be done on the curbside next to the ground.', restroom:'' },
+  { name:'Rancho - 1 (360)', city:'Milpitas', pitchType:PT_TM, address:'1915 Yellowstone Ave, Milpitas, CA 95035 (USE THE MAP LINK FOR THE PARKING LOCATION)', maps:'https://maps.app.goo.gl/71zrbAZB7KJbFXST6?g_st=ic', stepInstructions:'',
+    parking:'USE THE MAP LINK. Park ONLY in the school parking lot. DO NOT use street parking. If CricBay receives any complaint about street parking, they will consider that game ABANDONED.',
+    restroom:'Restroom is available in Sinnott Park, towards the far-end corner of long-on of the matting pitch.' },
+  { name:'Ortega Matting', city:'Sunnyvale', pitchType:PT_TM, address:'636 Harrow Way, Sunnyvale, CA 94085', maps:'https://goo.gl/maps/7rXSuLajp2foHeLB6', stepInstructions:'',
+    parking:'Parking is available at the entrance of the park (intersection of Concord Way and Harrow Way). You can also parallel park on Harrow Way.', restroom:'' }
+];
+function presetGroundsToAdd(){
+  return PRESET_GROUNDS.filter(pg => !grounds.some(g => normalizeGroundText(g.name) === normalizeGroundText(pg.name) || findGroundMatchId(pg.name)));
+}
+function renderPresetGroundsBanner(){
+  const el = document.getElementById('presetGroundsBanner'); if(!el) return;
+  const todo = presetGroundsToAdd();
+  el.innerHTML = todo.length ? `<div class="card" style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;border-color:#E9C46A;background:#FFFBEF;margin:0"><div style="flex:1;min-width:220px"><strong>${todo.length} grounds from your past match-day messages aren't saved yet:</strong> ${todo.map(g=>g.name).join(', ')}.<div class="sub" style="margin:2px 0 0">Adds their address, map link, parking and restroom notes, and the pitch type, and links your past matches there. Nothing is saved until you confirm.</div></div><button class="btn amber" onclick="addPresetGrounds()">Add these grounds</button></div>` : '';
+}
+window.addPresetGrounds = async function(){
+  const todo = presetGroundsToAdd(); if(!todo.length) return;
+  if(!confirm(`Save ${todo.length} grounds?\n\n` + todo.map(g=>`${g.name} (${g.city}) - ${g.pitchType.startsWith('Baseball') ? 'Baseball diamond' : 'Turf/Mat'}`).join('\n') + '\n\nYour past matches at these grounds will be linked to them (their pitch type is filled in only where it is blank).')) return;
+  todo.forEach(pg => grounds.push({ id: uid(), ...pg }));
+  let linked = 0;
+  matches.forEach(m=>{
+    if(m.groundId || !m.ground) return;
+    const gid = findGroundMatchId(m.ground); const g = gid ? grounds.find(x=>x.id===gid) : null;
+    if(g && todo.some(pg=>pg.name===g.name)){ m.groundId = g.id; if(!m.pitchType && g.pitchType) m.pitchType = g.pitchType; linked++; }
+  });
+  await saveGrounds(); if(linked) await saveMatches();
+  renderAll(); toast(`Saved ${todo.length} grounds${linked ? `, linked ${linked} past match(es)` : ''}`);
+};
+
 function renderGroundsList(){
+  renderPresetGroundsBanner();
   const el = document.getElementById('groundsListTable');
   if(!el) return;
   if(!grounds.length){ el.innerHTML = '<div class="empty">No grounds saved yet.</div>'; return; }
