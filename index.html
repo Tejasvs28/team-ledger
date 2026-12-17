@@ -2859,9 +2859,22 @@ window.saveParsedMessage = async function(){
 };
 
 window.deleteSelection = async function(id){
+  const gone = selections.find(s=>s.id===id);
   selections = selections.filter(s=>s.id!==id);
   await saveSelections(); renderAll();
+  if(gone) bbbOfferDeleteDrafts(gone);
 };
+// A selection that is deleted may leave live scoring in progress for the same match: offer to remove it too.
+async function bbbOfferDeleteDrafts(sel){
+  await bbbLoadIndex();
+  const title = `${sel.date} vs ${sel.opposition}`;
+  let local = null; try{ local = JSON.parse(localStorage.getItem('bbb_active') || 'null'); }catch(e){}
+  const ids = window._bbb.index.filter(x => x.status === 'draft' && x.title === title).map(x => x.id);
+  if(local && local.status === 'draft' && `${local.setup.date} vs ${local.setup.opposition}` === title && !ids.includes(local.id)) ids.push(local.id);
+  if(!ids.length) return;
+  if(!confirm('Live scoring is also in progress for ' + title + ' (' + ids.length + (ids.length > 1 ? ' copies' : ' copy') + ').\n\nDelete that too? The balls entered so far are lost.')) return;
+  for(const d of ids) await bbbDeleteDraft(d, true);
+}
 function renderRotationTable(){
   const el = document.getElementById('rotationTable');
   const pool = activePlayers();
@@ -5203,10 +5216,11 @@ window.bbbResume = async function(id, fromLocal){
     window._bbb.entry = e; window._bbb.ui = { x: '', wk: null, card: false }; renderBBB();
   }catch(err){ toast('Could not load: ' + err.message); }
 };
-window.bbbDeleteDraft = async function(id){
-  if(!confirm('Delete this match in progress? The balls entered so far are lost.')) return;
+window.bbbDeleteDraft = async function(id, silent){
+  if(!silent && !confirm('Delete this match in progress? The balls entered so far are lost.')) return;
   let cur = window._bbb.index; try{ const s = await getDoc(doc(db, COLLECTION, 'balllogs')); if(s.exists()) cur = s.data().list || []; }catch(e){}
   window._bbb.index = cur.filter(x => x.id !== id);
+  if(window._bbb.entry && window._bbb.entry.id === id) window._bbb.entry = null;
   try{ await setDoc(doc(db, COLLECTION, 'balllogs'), { list: window._bbb.index }); }catch(e){}
   try{ const l = JSON.parse(localStorage.getItem('bbb_active') || 'null'); if(l && l.id === id) localStorage.removeItem('bbb_active'); }catch(e){}
   renderBBB();
