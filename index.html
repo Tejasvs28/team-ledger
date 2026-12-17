@@ -5165,7 +5165,7 @@ function bbbSetupHtml(){
       <div class="field"><label>Overs per side</label><input type="number" id="bbbOvers" value="20" min="1" max="50"></div>
       <div class="field"><label>Opposition all out after (wickets)</label><input type="number" id="bbbOppMaxW" value="10" min="1" max="10"></div>
     </div>
-    <div class="field" style="margin-top:6px"><label>Opposition players, in batting order (optional, one name per line — you can also add or rename them during the match)</label><textarea id="bbbOppList" rows="3" style="width:100%" placeholder="Laksh Gangwani\nJainil Jain\n..."></textarea></div>
+    <div class="field" style="margin-top:6px"><label>Opposition players (optional, one name per line, any order). During the match you tap their names to pick the next batter or the bowler.</label><textarea id="bbbOppList" rows="3" style="width:100%" placeholder="Laksh Gangwani\nJainil Jain\n..."></textarea></div>
     <label style="margin-top:6px;display:block">Our playing XI (we're all out when one batter is left)</label>
     <div class="checklist" id="bbbXiList">${act.map(p => `<label><input type="checkbox" value="${p.id}" ${pf.xi && pf.xi.includes(p.id) ? 'checked' : ''}> ${bbbEsc(p.name)}</label>`).join('')}</div>
     <button class="btn" style="margin-top:12px" onclick="bbbStart()">Start scoring</button>
@@ -5179,8 +5179,8 @@ window.bbbStart = function(){
   if(!v('bbbOpp')){ msg.textContent = 'Enter the opposition.'; return; }
   if(xi.length < 2){ msg.textContent = 'Tick at least 2 players for the XI.'; return; }
   const overs = parseInt(v('bbbOvers')) || 20;
-  const oppNames = {}; (document.getElementById('bbbOppList').value || '').split(/\r?\n/).map(x => x.trim()).filter(Boolean).slice(0, 11).forEach((n, i) => { oppNames['o' + (i + 1)] = n; });
-  window._bbb.entry = { id: uid(), status: 'draft', cur: 0, oppNames, oppBowlers: {}, ended: [false, false], ev: [[], []],
+  const oppNames = {}, oppSquad = (document.getElementById('bbbOppList').value || '').split(/\r?\n/).map(x => x.trim()).filter(Boolean).slice(0, 15);
+  window._bbb.entry = { id: uid(), status: 'draft', cur: 0, oppNames, oppSquad, oppBowlers: {}, ended: [false, false], ev: [[], []],
     setup: { opposition: v('bbbOpp'), date: v('bbbDate'), season: v('bbbSeason'), ground: v('bbbGround'), batFirst: v('bbbBatFirst'), overs,
              xi, maxW: Math.min(10, xi.length - 1), oppMaxW: Math.min(10, parseInt(v('bbbOppMaxW')) || 10) } };
   window._bbb.ui = { x: '', wk: null, card: false }; window._bbb.importNote = ''; window._bbb.prefill = null;
@@ -5229,7 +5229,7 @@ function bbbScoringHtml(entry){
   const crease = usBat ? `<table><tr><th>Batting</th><th>Runs (balls)</th><th>4s</th><th>6s</th></tr>
      ${[st.striker, st.non].filter(Boolean).map((id, i) => `<tr><td class="name">${bbbEsc(bbbName(id))}${i === 0 ? ' *' : ''}</td><td>${bat(id)}</td><td>${st.bat[id].fours}</td><td>${st.bat[id].sixes}</td></tr>`).join('')}</table>
      <div style="margin-top:10px;font-size:14px">Bowling this over${st.bowler === 'opp' && st.legal > 0 && st.legal % 6 === 0 ? ' (new over: tap the bowler)' : ''}:
-       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">${Object.entries(entry.oppBowlers || {}).map(([id, n]) => `<button class="btn small ${st.bowler === id ? '' : 'outline'}" onclick="bbbPickOppBowler('${id}')">${bbbEsc(n)}</button>`).join('')}
+       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">${(() => { const ob = entry.oppBowlers || {}; const rows = Object.entries(ob).map(([id, n]) => `<button class="btn small ${st.bowler === id ? '' : 'outline'}" onclick="bbbPickOppBowler('${id}')">${bbbEsc(n)}</button>`); (entry.oppSquad || []).filter(n => !Object.values(ob).some(x => x.toLowerCase() === n.toLowerCase())).forEach(n => rows.push(`<button class="btn small outline" onclick="bbbAddOppBowler(this.dataset.n)" data-n="${bbbEsc(n)}">${bbbEsc(n)}</button>`)); return rows.join(''); })()}
        <input id="bbbNewOppB" type="text" placeholder="New bowler name" style="width:150px;padding:6px 8px" onkeydown="if(event.key==='Enter')bbbAddOppBowler()"><button class="btn small" onclick="bbbAddOppBowler()">Add</button></div></div>`
     : `<table><tr><th>Batting</th><th>Runs (balls)</th><th>4s</th><th>6s</th></tr>
      ${[st.striker, st.non].filter(Boolean).map((id, i) => `<tr><td class="name">${bbbEsc(bbbName(id))}${i === 0 ? ' *' : ''} <a href="#" style="font-size:12px" onclick="bbbRenameOpp('${id}');return false">name</a></td><td>${bat(id)}</td><td>${st.bat[id].fours}</td><td>${st.bat[id].sixes}</td></tr>`).join('')}</table>
@@ -5257,14 +5257,21 @@ function bbbOpenInner(entry, st){
   const s = entry.setup, usBat = st.usBat;
   const opts = (ids, sel) => ids.map(id => `<option value="${id}" ${id === sel ? 'selected' : ''}>${bbbEsc(bbbName(id))}</option>`).join('');
   if(usBat) return `<div class="card"><h3>Who opens the batting?</h3><div class="row"><div class="field"><label>On strike</label><select id="bbbOpenS">${opts(s.xi, s.xi[0])}</select></div><div class="field"><label>Other opener</label><select id="bbbOpenN">${opts(s.xi, s.xi[1])}</select></div></div><button class="btn" onclick="bbbOpen()">Start innings</button></div>`;
-  return `<div class="card"><h3>Who bowls the first over?</h3><div class="row"><div class="field"><label>Opening bowler</label><select id="bbbOpenB">${opts(s.xi, s.xi[s.xi.length - 1])}</select></div></div><button class="btn" onclick="bbbOpen()">Start innings</button></div>`;
+  const sq = entry.oppSquad || [], so = (sel) => `<option value="">— name later —</option>` + sq.map((n, i) => `<option ${i === sel ? 'selected' : ''}>${bbbEsc(n)}</option>`).join('');
+  return `<div class="card"><h3>Who bowls the first over?</h3><div class="row"><div class="field"><label>Opening bowler</label><select id="bbbOpenB">${opts(s.xi, s.xi[s.xi.length - 1])}</select></div></div>
+    ${sq.length ? `<h3 style="margin-top:10px">Who opens for ${bbbEsc(s.opposition)}?</h3><div class="row"><div class="field"><label>On strike</label><select id="bbbOppO1">${so(0)}</select></div><div class="field"><label>Other opener</label><select id="bbbOppO2">${so(1)}</select></div></div>` : ''}<button class="btn" onclick="bbbOpen()">Start innings</button></div>`;
 }
 window.bbbOpen = function(){
   const e = window._bbb.entry, st = bbbState(e), v = id => (document.getElementById(id) || {}).value;
   if(st.usBat){
     const s1 = v('bbbOpenS'), n1 = v('bbbOpenN'); if(s1 === n1){ toast('Pick two different openers'); return; }
     e.ev[e.cur] = [{ t: 'open', s: s1, n: n1 }];
-  } else e.ev[e.cur] = [{ t: 'open', s: 'o1', n: 'o2', b: v('bbbOpenB') }];
+  } else {
+    e.ev[e.cur] = [{ t: 'open', s: 'o1', n: 'o2', b: v('bbbOpenB') }];
+    e.oppNames = e.oppNames || {}; const a = v('bbbOppO1'), b2 = v('bbbOppO2');
+    if(a && a === b2){ toast('Pick two different openers'); e.ev[e.cur] = []; return; }
+    if(a) e.oppNames.o1 = a; if(b2) e.oppNames.o2 = b2;
+  }
   bbbPersist(); renderBBB();
 };
 
@@ -5303,9 +5310,9 @@ window.bbbPickOppBowler = function(id){
   const e = window._bbb.entry; if(!e) return; const st = bbbState(e); if(st.bowler === id) return;
   e.ev[e.cur].push({ t: 'bowler', b: id }); bbbPersist(); renderBBB();
 };
-window.bbbAddOppBowler = function(){
-  const e = window._bbb.entry, inp = document.getElementById('bbbNewOppB'); if(!e || !inp) return;
-  const n = inp.value.trim(); if(!n) return; e.oppBowlers = e.oppBowlers || {};
+window.bbbAddOppBowler = function(name){
+  const e = window._bbb.entry, inp = document.getElementById('bbbNewOppB'); if(!e) return;
+  const n = (typeof name === 'string' ? name : (inp ? inp.value : '')).trim(); if(!n) return; e.oppBowlers = e.oppBowlers || {};
   let id = Object.keys(e.oppBowlers).find(k => e.oppBowlers[k].toLowerCase() === n.toLowerCase());
   if(!id){ id = 'ob' + (Object.keys(e.oppBowlers).length + 1); e.oppBowlers[id] = n; }
   bbbPickOppBowler(id);
@@ -5357,6 +5364,8 @@ function bbbWicketHtml(entry, st){
   const lastWkt = st.wkts + 1 >= (st.usBat ? s.maxW : s.oppMaxW);
   const avail = s.xi.filter(id => !st.order.includes(id));
   const needNext = st.usBat && !lastWkt;
+  const sqLeft = (entry.oppSquad || []).filter(n => !st.order.some(id => (entry.oppNames || {})[id] === n));
+  const needOppNext = !st.usBat && !lastWkt && (entry.oppSquad || []).length > 0;
   const sel = (id, opts, cur, cb) => `<select id="${id}" onchange="${cb}">${opts}</select>`;
   return `<div class="card"><h3>Wicket${x ? ' on a ' + ({wd:'wide',nb:'no-ball',b:'bye',lb:'leg bye'}[x]) : ''}</h3>
    <div class="row">
@@ -5364,6 +5373,7 @@ function bbbWicketHtml(entry, st){
     ${w.k === 'runout' ? `<div class="field"><label>Who is out</label><select id="bbbWo" onchange="bbbWkSet()"><option value="0" ${w.o === 0 ? 'selected' : ''}>${bbbEsc(bbbName(st.striker))} (on strike)</option><option value="1" ${w.o === 1 ? 'selected' : ''}>${bbbEsc(bbbName(st.non))} (non-striker)</option></select></div>
     <div class="field"><label>Runs completed first</label><select id="bbbWr" onchange="bbbWkSet()">${[0,1,2,3].map(n => `<option ${n === w.runs ? 'selected' : ''}>${n}</option>`).join('')}</select></div>` : ''}
     ${needField ? `<div class="field"><label>Fielder</label><select id="bbbWf" onchange="bbbWkSet()"><option value="">— not sure / other —</option>${s.xi.map(id => `<option value="${id}" ${id === w.f ? 'selected' : ''}>${bbbEsc(bbbName(id))}</option>`).join('')}</select></div>` : ''}
+    ${needOppNext ? `<div class="field"><label>Next batter</label><select id="bbbWon" onchange="bbbWkSet()"><option value="">— name later —</option>${sqLeft.map(n => `<option ${n === w.on ? 'selected' : ''}>${bbbEsc(n)}</option>`).join('')}</select></div>` : ''}
     ${needNext ? `<div class="field"><label>Next batter</label><select id="bbbWn" onchange="bbbWkSet()"><option value="">— choose —</option>${avail.map(id => `<option value="${id}" ${id === w.n ? 'selected' : ''}>${bbbEsc(bbbName(id))}</option>`).join('')}</select></div>` : ''}
    </div>
    ${needNext && !avail.length ? '<div class="sub">No batters left in the XI.</div>' : ''}
@@ -5372,7 +5382,7 @@ function bbbWicketHtml(entry, st){
 window.bbbWkSet = function(){
   const w = window._bbb.ui.wk, v = id => document.getElementById(id);
   if(v('bbbWk')) w.k = v('bbbWk').value; if(v('bbbWo')) w.o = parseInt(v('bbbWo').value); if(v('bbbWr')) w.runs = parseInt(v('bbbWr').value);
-  if(v('bbbWf')) w.f = v('bbbWf').value; if(v('bbbWn')) w.n = v('bbbWn').value; renderBBB();
+  if(v('bbbWf')) w.f = v('bbbWf').value; if(v('bbbWn')) w.n = v('bbbWn').value; if(v('bbbWon')) w.on = v('bbbWon').value; renderBBB();
 };
 window.bbbWicketCancel = function(){ window._bbb.ui.wk = null; renderBBB(); };
 window.bbbWicketConfirm = function(){
@@ -5382,6 +5392,7 @@ window.bbbWicketConfirm = function(){
   if(st.usBat && !lastWkt && !w.n){ toast('Choose the next batter'); return; }
   const ev = { t: 'ball', x, r: 0, xr: 0, w: { k: w.k, o: w.k === 'runout' ? w.o : 0, f: w.f || '', n: w.n || '' } };
   const runs = w.k === 'runout' ? w.runs : 0; if(x === '' || x === 'nb') ev.r = runs; else ev.xr = runs;
+  if(!st.usBat && !lastWkt && w.on){ e.oppNames = e.oppNames || {}; e.oppNames['o' + st.oppNext] = w.on; }
   bbbCommit(ev);
 };
 
