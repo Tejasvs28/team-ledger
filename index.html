@@ -4600,7 +4600,7 @@ function computeMatchImpactRows(){
     (m.performances||[]).forEach(p=>{
       let runs=0, balls=0, out=0, bo=0, rc=0, wk=0, bats=false, bowls=false;
       const bt = p.batting, bw = p.bowling;
-      if(bt && bt.status && bt.status !== 'dnb'){ runs = bt.runs||0; balls = bt.balls||0; bats = true; out = bt.status === 'out' ? 1 : 0; }
+      if(bt && bt.status && bt.status !== 'dnb' && !(bt.status === 'notout' && !(bt.balls||0) && !(bt.runs||0))){ runs = bt.runs||0; balls = bt.balls||0; bats = true; out = bt.status === 'out' ? 1 : 0; }
       if(bw && (bw.overs||0) > 0){ bo = miOversToBalls(bw.overs); rc = bw.runsConceded||0; wk = bw.wickets||0; bowls = true; }
       if(!bats && !bowls) return;
       perfRows.push({ key: miMatchKey(m), date: m.date, opp: m.opposition, result: m.result, isWin, pid: p.playerId,
