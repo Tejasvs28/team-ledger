@@ -181,15 +181,9 @@ nav button.active{background:transparent;color:#fff;border-left:0;}
 nav:not(.has-ind) button.active{background:rgba(53,224,194,.16);}
 main{padding:28px 34px 60px;min-width:0;}
 
-/* ---------- tab change: content glides in (answers the click) ---------- */
-.tab.active{animation:tabIn .5s var(--ease) both;}
-@keyframes tabIn{from{opacity:0;transform:translateY(14px);}to{opacity:1;transform:none;}}
-.tab.active > .card,.tab.active > .grid-cards > *{animation:cardIn .6s var(--ease) both;}
-.tab.active > .card:nth-child(2),.tab.active > .grid-cards > *:nth-child(2){animation-delay:.06s;}
-.tab.active > .card:nth-child(3),.tab.active > .grid-cards > *:nth-child(3){animation-delay:.12s;}
-.tab.active > .card:nth-child(4),.tab.active > .grid-cards > *:nth-child(4){animation-delay:.18s;}
-.tab.active > .card:nth-child(n+5),.tab.active > .grid-cards > *:nth-child(n+5){animation-delay:.24s;}
-@keyframes cardIn{from{opacity:0;transform:translateY(18px) scale(.985);}to{opacity:1;transform:none;}}
+/* ---------- tab change: a quick glide (only when you switch tabs; numbers never wait for it) ---------- */
+.tab.active{animation:tabIn .22s var(--ease) both;}
+@keyframes tabIn{from{opacity:0;transform:translateY(8px);}to{opacity:1;transform:none;}}
 
 section h2{font-size:26px;color:var(--pitch);margin-bottom:6px;}
 .sub{color:var(--muted);font-size:14px;max-width:82ch;}
@@ -202,8 +196,7 @@ section h2{font-size:26px;color:var(--pitch);margin-bottom:6px;}
 .grid-cards{gap:16px;}
 .stat-card{border:1px solid var(--line);border-left:1px solid var(--line);border-radius:var(--r-md);padding:16px 18px;position:relative;overflow:hidden;background:#fff;
   transition:transform .35s var(--ease),box-shadow .35s var(--ease),border-color .35s;}
-.stat-card::before{content:"";position:absolute;inset:0 auto 0 0;width:4px;background:linear-gradient(var(--glow),var(--willow));transform-origin:top;animation:barGrow .8s var(--ease) both;}
-@keyframes barGrow{from{transform:scaleY(0);}to{transform:scaleY(1);}}
+.stat-card::before{content:"";position:absolute;inset:0 auto 0 0;width:4px;background:linear-gradient(var(--glow),var(--willow));}
 .stat-card:hover{transform:translateY(-4px);box-shadow:0 18px 30px -18px rgba(11,42,48,.45);border-color:#BFD6D0;}
 .stat-card .num{font-family:'Bricolage Grotesque',sans-serif;font-size:30px;font-weight:800;color:var(--pitch);letter-spacing:-0.02em;}
 .stat-card .lbl{font-size:12.5px;text-transform:none;letter-spacing:0;color:var(--muted);font-weight:500;margin-top:3px;}
@@ -309,7 +302,7 @@ button.btn.small{padding:6px 13px;font-size:12.5px;}
       <div class="sub">Season record and top performers.</div>
       <div class="card">
         <label>Season</label>
-        <select id="dashSeasonSelect" onchange="renderDashboard()" style="min-width:220px"></select>
+        <select id="dashSeasonSelect" onchange="window._dashSeasonChosen=true;renderDashboard()" style="min-width:220px"></select>
       </div>
       <div class="grid-cards" id="dashCards"></div>
       <div class="card"><h3>Top Run Scorers</h3><div id="dashTopBat"></div></div>
@@ -558,7 +551,12 @@ document.querySelectorAll('.navbtn').forEach(b=>{
 
 /* ---------------- STATS ENGINE (mirrors the admin app) ---------------- */
 function getSeasonLabel(m){ return m.season || (m.date ? m.date.slice(0,4) : 'Unspecified'); }
-function getDistinctSeasons(){ return Array.from(new Set(matches.map(getSeasonLabel))).sort().reverse(); }
+function getDistinctSeasons(){
+  // Most recently played first, so the first entry is the current tournament.
+  const latest = {};
+  matches.forEach(m=>{ const s = getSeasonLabel(m); if(!latest[s] || String(m.date) > latest[s]) latest[s] = String(m.date); });
+  return Object.keys(latest).sort((a,b)=> latest[b].localeCompare(latest[a]) || a.localeCompare(b));
+}
 function playerName(id){ const p = players.find(x=>x.id===id); return p ? p.name : 'Unknown'; }
 function activePlayers(){ return players.filter(p=>p.active!==false); }
 function matchKey(dateStr, oppStr){ return (dateStr||'').trim() + '|' + (oppStr||'').trim().toLowerCase(); }
@@ -703,17 +701,13 @@ function renderDashSeasonSelect(){
   const desiredValues = [...seasons, 'ALL'];
   const currentOptionValues = Array.from(sel.options).map(o=>o.value);
   const sameList = currentOptionValues.length === desiredValues.length && currentOptionValues.every((v,i)=>v===desiredValues[i]);
-  if(sameList) return;
   const current = sel.value;
-  sel.innerHTML = seasons.map(s=>`<option value="${s}">${s}</option>`).join('') + `<option value="ALL">All-Time (every season)</option>`;
-  if(current && desiredValues.includes(current)){
-    sel.value = current;
-  } else if(seasons.length){
-    sel.value = seasons[0];
-  } else {
-    sel.value = 'ALL';
-  }
+  // Only rebuild the <option> list when the set of seasons changed, so a render never fights the user's own pick.
+  if(!sameList) sel.innerHTML = seasons.map(s=>`<option value="${s}">${s}</option>`).join('') + `<option value="ALL">All-Time (every season)</option>`;
+  if(window._dashSeasonChosen && current && desiredValues.includes(current)) sel.value = current;   // the user picked one: keep it
+  else sel.value = seasons.length ? seasons[0] : 'ALL';                                              // otherwise: the current tournament
 }
+window.renderDashboard = renderDashboard;   // the season dropdown calls it from an inline onchange
 function renderDashboard(){
   renderDashSeasonSelect();
   const sel = document.getElementById('dashSeasonSelect');
@@ -2476,8 +2470,10 @@ loadAll();
     // 3) numbers count up the first time they appear
     if(!reduce){
       var re = /^(#?)(-?\d+(?:\.\d+)?)(%?)$/;
+      var cuUntil = 0;   // numbers count up only while the page is first loading; after that every update is instant
       function count(el){
-        if(el.dataset.cu) return; var t = el.textContent.trim(), m = re.exec(t); if(!m) return;
+        if(el.dataset.cu) return;
+        if(!cuUntil) cuUntil = performance.now() + 2500; else if(performance.now() > cuUntil){ el.dataset.cu = '1'; return; } var t = el.textContent.trim(), m = re.exec(t); if(!m) return;
         el.dataset.cu = '1'; var end = parseFloat(m[2]), dec = (m[2].split('.')[1] || '').length, t0 = null, dur = 900;
         if(!isFinite(end) || Math.abs(end) < 1) return;
         function step(ts){ if(t0 === null) t0 = ts; var p = Math.min(1, (ts - t0) / dur), e = 1 - Math.pow(1 - p, 3);
