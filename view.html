@@ -2492,5 +2492,55 @@ loadAll();
   });
 })();
 </script><!--THEME2-END-->
+<!--SUBTABS-START-->
+<style>
+.subnav{display:flex;gap:8px;overflow-x:auto;padding:4px 2px 10px;margin:0 0 6px;scrollbar-width:none;-webkit-overflow-scrolling:touch;position:sticky;top:0;z-index:5;background:linear-gradient(var(--bg,#F3F7F6) 75%,transparent)}
+.subnav::-webkit-scrollbar{display:none}
+.subnav button{flex:0 0 auto;border:1.5px solid var(--line,#D5E0DC);background:#fff;color:var(--ink,#0B2A30);font:600 14px 'Figtree',system-ui,sans-serif;padding:8px 14px;border-radius:999px;cursor:pointer;white-space:nowrap;touch-action:manipulation}
+.subnav button.on{background:var(--ink,#0B2A30);border-color:var(--ink,#0B2A30);color:#fff}
+.subnav button:focus-visible{outline:2px solid #12A38C;outline-offset:2px}
+.sub-hidden{display:none !important}
+</style>
+<script>
+(function(){
+  var TABS = ['analysis','mvp','impact','selection','data'];
+  var LABELS = { 'how this is calculated':'How it works', 'mvp rankings':'Rankings', 'full rankings':'Rankings', 'mvp of the season':'MVP', 'most valuable player':'MVP', 'progression by season':'Progression', 'category highlights':'Highlights', 'fielding rankings':'Fielding', 'fielding leaderboard':'Fielding',
+    'best batting position':'Batting position', 'match impact':'Match impact', 'batting ranking':'Batting', 'bowling ranking':'Bowling', 'match by match':'Match by match',
+    'telegram integration':'Telegram', 'paste a previous playing xi message':'Paste XI', 'saved grounds':'Grounds', 'generate match day message':'Message', 'ready to copy':'Copy', 'generate playing xi graphic':'XI graphic',
+    'availability poll':'Availability', 'new selection record':'New selection', 'rotation fairness':'Rotation', 'past selection records':'Past selections',
+    'match context':'Context', 'win probability':'Win probability', 'suggested xi & batting order':'Suggested XI', 'player performance projection':'Projection', 'ask the team bot':'Team Bot',
+    'export':'Export', 'import data':'Import', 'rename / merge season':'Seasons', 'danger zone':'Danger zone' };
+  function label(t){
+    var s = t.replace(/\s+/g,' ').trim(), k = s.toLowerCase().replace(/&amp;/g,'&');
+    var base = k.split(' (')[0].split(' — ')[0].split(' - ')[0].trim();
+    if(LABELS[base]) return LABELS[base]; if(LABELS[k]) return LABELS[k];
+    var out = s.split(' (')[0].split(' — ')[0]; return out.length > 22 ? out.slice(0,21) + '…' : out;
+  }
+  function build(id){
+    var tab = document.getElementById('tab-' + id); if(!tab || tab.dataset.subtabs) return;
+    var cards = Array.prototype.filter.call(tab.children, function(c){ return c.classList.contains('card') && c.querySelector('h3'); });
+    if(cards.length < 3) return;
+    tab.dataset.subtabs = '1';
+    var nav = document.createElement('div'); nav.className = 'subnav'; nav.setAttribute('role','tablist');
+    var saved = null; try{ saved = sessionStorage.getItem('subtab_' + id); }catch(e){}
+    var items = cards.map(function(c, i){ return { card: c, name: label(c.querySelector('h3').textContent), i: i }; });
+    var def = items.findIndex(function(x){ return !/^how /i.test(x.name); }); if(def < 0) def = 0;
+    var start = saved !== null && items[+saved] ? +saved : def;
+    function show(i){
+      items.forEach(function(x, j){ x.card.classList.toggle('sub-hidden', j !== i); x.btn.classList.toggle('on', j === i); x.btn.setAttribute('aria-selected', j === i ? 'true' : 'false'); });
+      try{ sessionStorage.setItem('subtab_' + id, String(i)); }catch(e){}
+    }
+    items.forEach(function(x){
+      var b = document.createElement('button'); b.type = 'button'; b.setAttribute('role','tab'); b.textContent = x.name; b.onclick = function(){ show(x.i); }; x.btn = b; nav.appendChild(b);
+    });
+    var firstCard = Array.prototype.find.call(tab.children, function(c){ return c.classList.contains('card'); }) || cards[0];
+    tab.insertBefore(nav, firstCard);
+    show(start);
+  }
+  function run(){ TABS.forEach(build); }
+  if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', run); else run();
+})();
+</script>
+<!--SUBTABS-END-->
 </body>
 </html>
